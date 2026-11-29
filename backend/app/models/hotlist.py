@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 from sqlalchemy import Column, DateTime, String, func
 from sqlalchemy.dialects.postgresql import UUID
@@ -12,4 +13,8 @@ class Hotlist(Base):
     plate_number = Column(String, unique=True, index=True, nullable=False)
     description = Column(String, nullable=True)
     category = Column(String, default="info")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+    )

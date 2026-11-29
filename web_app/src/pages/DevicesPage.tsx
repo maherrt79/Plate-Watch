@@ -35,10 +35,13 @@ import {
     type Device,
 } from '../services/api';
 import { useToast } from '../contexts/ToastContextDefinition';
+import { useAuth } from '../contexts/AuthContextDefinition';
 
 const DevicesPage: React.FC = () => {
     const queryClient = useQueryClient();
     const { showToast } = useToast();
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin';
     const [locationId, setLocationId] = useState('');
     const [provisionedKey, setProvisionedKey] = useState<{ locationId: string; apiKey: string } | null>(null);
     const [pendingDelete, setPendingDelete] = useState<Device | null>(null);
@@ -124,34 +127,40 @@ const DevicesPage: React.FC = () => {
                 </Alert>
             )}
 
-            <Paper sx={{ p: 2, mb: 4 }}>
-                <form onSubmit={handleRegister}>
-                    <Grid container spacing={2} alignItems="center">
-                        <Grid size={{ xs: 12, sm: 9 }}>
-                            <TextField
-                                label="Location ID"
-                                placeholder="e.g. JABLEH_NORTH_01"
-                                value={locationId}
-                                onChange={(e) => setLocationId(e.target.value)}
-                                fullWidth
-                                required
-                                size="small"
-                            />
+            {isAdmin ? (
+                <Paper sx={{ p: 2, mb: 4 }}>
+                    <form onSubmit={handleRegister}>
+                        <Grid container spacing={2} alignItems="center">
+                            <Grid size={{ xs: 12, sm: 9 }}>
+                                <TextField
+                                    label="Location ID"
+                                    placeholder="e.g. JABLEH_NORTH_01"
+                                    value={locationId}
+                                    onChange={(e) => setLocationId(e.target.value)}
+                                    fullWidth
+                                    required
+                                    size="small"
+                                />
+                            </Grid>
+                            <Grid size={{ xs: 12, sm: 3 }}>
+                                <Button
+                                    type="submit"
+                                    variant="contained"
+                                    color="primary"
+                                    fullWidth
+                                    disabled={createMutation.isPending || !locationId.trim()}
+                                >
+                                    Register Device
+                                </Button>
+                            </Grid>
                         </Grid>
-                        <Grid size={{ xs: 12, sm: 3 }}>
-                            <Button
-                                type="submit"
-                                variant="contained"
-                                color="primary"
-                                fullWidth
-                                disabled={createMutation.isPending || !locationId.trim()}
-                            >
-                                Register Device
-                            </Button>
-                        </Grid>
-                    </Grid>
-                </form>
-            </Paper>
+                    </form>
+                </Paper>
+            ) : (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                    Read-only view: <strong>admin</strong> role is required to register, toggle, or remove edge devices.
+                </Alert>
+            )}
 
             <TableContainer component={Paper}>
                 <Table>
@@ -175,6 +184,7 @@ const DevicesPage: React.FC = () => {
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                         <Switch
                                             checked={device.is_active}
+                                            disabled={!isAdmin || updateMutation.isPending}
                                             onChange={(e) =>
                                                 updateMutation.mutate({
                                                     id: device.id,
@@ -195,13 +205,15 @@ const DevicesPage: React.FC = () => {
                                     {device.last_seen ? format(new Date(device.last_seen), 'PPpp') : 'Never'}
                                 </TableCell>
                                 <TableCell align="right">
-                                    <IconButton
-                                        color="error"
-                                        size="small"
-                                        onClick={() => setPendingDelete(device)}
-                                    >
-                                        <DeleteIcon />
-                                    </IconButton>
+                                    {isAdmin && (
+                                        <IconButton
+                                            color="error"
+                                            size="small"
+                                            onClick={() => setPendingDelete(device)}
+                                        >
+                                            <DeleteIcon />
+                                        </IconButton>
+                                    )}
                                 </TableCell>
                             </TableRow>
                         ))}

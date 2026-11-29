@@ -36,6 +36,8 @@ class Sighting(SightingBase):
     createdAt: datetime = Field(..., alias="created_at")
     isHot: bool = Field(False, alias="is_hot")
     hotlistCategory: Optional[str] = Field(None, alias="hotlist_category")
+    acknowledgedAt: Optional[datetime] = Field(None, alias="acknowledged_at")
+    acknowledgedBy: Optional[str] = Field(None, alias="acknowledged_by")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 

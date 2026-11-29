@@ -9,5 +9,7 @@ export interface Sighting {
     vehicle_model?: string;
     vehicle_color?: string;
     direction?: string;
+    acknowledged_at?: string | null;
+    acknowledged_by?: string | null;
     created_at: string;
 }

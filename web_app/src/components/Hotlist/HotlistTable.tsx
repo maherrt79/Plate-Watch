@@ -10,9 +10,10 @@ import type { Hotlist } from '../../services/api';
 interface HotlistTableProps {
     hotlists: Hotlist[];
     onDelete: (id: string) => void;
+    canDelete?: boolean;
 }
 
-export const HotlistTable: React.FC<HotlistTableProps> = ({ hotlists, onDelete }) => {
+export const HotlistTable: React.FC<HotlistTableProps> = ({ hotlists, onDelete, canDelete = true }) => {
     const [pendingDelete, setPendingDelete] = useState<Hotlist | null>(null);
 
     return (
@@ -41,13 +42,15 @@ export const HotlistTable: React.FC<HotlistTableProps> = ({ hotlists, onDelete }
                                 <TableCell>{item.category.toUpperCase()}</TableCell>
                                 <TableCell>{item.description}</TableCell>
                                 <TableCell align="right">
-                                    <IconButton
-                                        onClick={() => setPendingDelete(item)}
-                                        color="error"
-                                        size="small"
-                                    >
-                                        <DeleteIcon />
-                                    </IconButton>
+                                    {canDelete && (
+                                        <IconButton
+                                            onClick={() => setPendingDelete(item)}
+                                            color="error"
+                                            size="small"
+                                        >
+                                            <DeleteIcon />
+                                        </IconButton>
+                                    )}
                                 </TableCell>
                             </TableRow>
                         ))}

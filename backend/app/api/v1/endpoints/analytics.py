@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/convoy", response_model=List[schemas.ConvoyGroup])
 def get_convoy_analysis(
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
     plate_number: str = Query(..., min_length=1, description="Target plate number to analyze"),
     time_window_seconds: int = Query(
         5, ge=1, le=300, description="Time window in seconds to consider as a convoy"
@@ -82,7 +82,7 @@ def get_convoy_analysis(
 @router.get("/od-matrix", response_model=List[schemas.ODMatrixEntry])
 def get_od_matrix(
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
     start_date: Optional[datetime] = Query(None, description="Start date (ISO 8601)"),
     end_date: Optional[datetime] = Query(None, description="End date (ISO 8601)"),
 ) -> Any:

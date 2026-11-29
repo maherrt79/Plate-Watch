@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getHotlists, createHotlist, deleteHotlist } from '../services/api';
-import { Box, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import WarningIcon from '@mui/icons-material/Warning';
 import { HotlistForm } from './Hotlist/HotlistForm';
 import { HotlistTable } from './Hotlist/HotlistTable';
 import { useToast } from '../contexts/ToastContextDefinition';
+import { useAuth } from '../contexts/AuthContextDefinition';
 
 export const HotlistManager = () => {
     const queryClient = useQueryClient();
     const { showToast } = useToast();
+    const { user } = useAuth();
+    const canEditHotlists = user?.role === 'admin' || user?.role === 'operator';
     const [plateNumber, setPlateNumber] = useState('');
     const [description, setDescription] = useState('');
     const [category, setCategory] = useState('danger');
@@ -52,20 +55,27 @@ export const HotlistManager = () => {
                 <WarningIcon color="error" /> Hotlist Manager
             </Typography>
 
-            <HotlistForm
-                plateNumber={plateNumber}
-                setPlateNumber={setPlateNumber}
-                description={description}
-                setDescription={setDescription}
-                category={category}
-                setCategory={setCategory}
-                onSubmit={handleSubmit}
-                isSubmitting={createMutation.isPending}
-            />
+            {canEditHotlists ? (
+                <HotlistForm
+                    plateNumber={plateNumber}
+                    setPlateNumber={setPlateNumber}
+                    description={description}
+                    setDescription={setDescription}
+                    category={category}
+                    setCategory={setCategory}
+                    onSubmit={handleSubmit}
+                    isSubmitting={createMutation.isPending}
+                />
+            ) : (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                    Read-only view: <strong>operator</strong> or <strong>admin</strong> role is required to modify hotlists.
+                </Alert>
+            )}
 
             <HotlistTable
                 hotlists={hotlists || []}
                 onDelete={(id) => deleteMutation.mutate(id)}
+                canDelete={canEditHotlists}
             />
         </Box>
     );

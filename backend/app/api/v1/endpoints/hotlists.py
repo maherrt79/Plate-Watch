@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/", response_model=List[schemas.Hotlist])
 def read_hotlists(
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ) -> Any:
@@ -30,7 +30,7 @@ def create_hotlist(
     *,
     db: Session = Depends(deps.get_db),
     hotlist_in: schemas.HotlistCreate,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator")),
 ) -> Any:
     """
     Create new hotlist entry.
@@ -50,6 +50,15 @@ def create_hotlist(
     )
     db.add(hotlist)
     try:
+        db.flush()
+        deps.record_audit_event(
+            db,
+            actor=principal.subject,
+            action="hotlist.create",
+            target_type="hotlist",
+            target_id=str(hotlist.id),
+            details={"plate_number": hotlist.plate_number, "category": hotlist.category},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -63,7 +72,7 @@ def delete_hotlist(
     *,
     db: Session = Depends(deps.get_db),
     id: UUID,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator")),
 ) -> Any:
     """
     Delete a hotlist entry.
@@ -71,6 +80,15 @@ def delete_hotlist(
     hotlist = db.query(models.Hotlist).filter(models.Hotlist.id == id).first()
     if not hotlist:
         raise HTTPException(status_code=404, detail="Hotlist not found")
+    plate_number = hotlist.plate_number
     db.delete(hotlist)
+    deps.record_audit_event(
+        db,
+        actor=principal.subject,
+        action="hotlist.delete",
+        target_type="hotlist",
+        target_id=str(id),
+        details={"plate_number": plate_number},
+    )
     db.commit()
     return hotlist

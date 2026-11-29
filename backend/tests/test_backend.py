@@ -28,6 +28,8 @@ def compile_pg_uuid_sqlite(type_, compiler, **kw):
 from app import models  # noqa: E402
 from app.api import deps  # noqa: E402
 from app.core.config import settings  # noqa: E402
+from app.core.rate_limit import rate_limiter  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.base import Base  # noqa: E402
 
@@ -61,7 +63,13 @@ class TestBackendAPI(unittest.TestCase):
     def setUp(self):
         settings.USE_MOCK_AUTH = True
         settings.MOCK_API_KEY = "test-mock-key"
+        settings.RATE_LIMIT_ENABLED = True
+        settings.RATE_LIMIT_PER_MINUTE = 120
+        settings.LOGIN_RATE_LIMIT_PER_MINUTE = 10
+        rate_limiter.reset()
         with self.TestingSessionLocal() as db:
+            db.query(models.AuditLog).delete()
+            db.query(models.User).delete()
             db.query(models.Sighting).delete()
             db.query(models.Hotlist).delete()
             db.query(models.Device).delete()
@@ -245,9 +253,21 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(len(listed.json()), 1)
         self.assertNotIn("api_key", listed.json()[0])
 
+        # Provisioned device key works even when USE_MOCK_AUTH=True
+        device_headers = {"x-api-key": raw_api_key}
+        dev_mock_sighting = self.client.post(
+            "/api/v1/sightings/",
+            headers=device_headers,
+            json={
+                "plateNumber": "DEV-000",
+                "timestamp": "2026-01-01T14:55:00Z",
+                "locationId": "LOC-EDGE-99",
+            },
+        )
+        self.assertEqual(dev_mock_sighting.status_code, 201)
+
         # Production auth mode using provisioned device key
         settings.USE_MOCK_AUTH = False
-        device_headers = {"x-api-key": raw_api_key}
 
         sighting = self.client.post(
             "/api/v1/sightings/",
@@ -265,15 +285,25 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(hb.status_code, 200)
         self.assertIsNotNone(hb.json()["last_seen"])
 
-        # Deactivate device -> provisioned key rejected with 401
-        deact = self.client.patch(
+        # Device role cannot mutate device registry -> 403
+        forbidden_patch = self.client.patch(
             f"/api/v1/devices/{device_id}",
             headers=device_headers,
+            json={"is_active": False},
+        )
+        self.assertEqual(forbidden_patch.status_code, 403)
+
+        # Admin deactivates device -> provisioned key rejected with 401
+        settings.USE_MOCK_AUTH = True
+        deact = self.client.patch(
+            f"/api/v1/devices/{device_id}",
+            headers=mock_headers,
             json={"is_active": False},
         )
         self.assertEqual(deact.status_code, 200)
         self.assertFalse(deact.json()["is_active"])
 
+        settings.USE_MOCK_AUTH = False
         rejected = self.client.post(
             "/api/v1/sightings/",
             headers=device_headers,
@@ -339,6 +369,186 @@ class TestBackendAPI(unittest.TestCase):
         )
         self.assertEqual(valid.status_code, 201)
         self.assertEqual(valid.json()["location_id"], "LOC-001_Gate-A")
+
+    def _seed_user(self, username: str, password: str, role: str) -> None:
+        with self.TestingSessionLocal() as db:
+            db.add(
+                models.User(
+                    username=username,
+                    password_hash=hash_password(password),
+                    role=role,
+                    is_active=True,
+                )
+            )
+            db.commit()
+
+    def test_jwt_login_refresh_me_and_rbac(self):
+        settings.USE_MOCK_AUTH = False
+        self._seed_user("admin1", "Secret123!", "admin")
+        self._seed_user("operator1", "Secret123!", "operator")
+        self._seed_user("viewer1", "Secret123!", "viewer")
+
+        bad_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin1", "password": "wrong"},
+        )
+        self.assertEqual(bad_login.status_code, 401)
+
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin1", "password": "Secret123!"},
+        )
+        self.assertEqual(admin_login.status_code, 200)
+        admin_tokens = admin_login.json()
+        admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+        self.assertEqual(admin_tokens["user"]["role"], "admin")
+
+        me = self.client.get("/api/v1/auth/me", headers=admin_headers)
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["username"], "admin1")
+
+        refreshed = self.client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": admin_tokens["refresh_token"]},
+        )
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertTrue(refreshed.json()["access_token"])
+
+        viewer_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "viewer1", "password": "Secret123!"},
+        )
+        viewer_headers = {"Authorization": f"Bearer {viewer_login.json()['access_token']}"}
+
+        # Viewer can read, cannot write hotlists, sightings, or devices
+        self.assertEqual(self.client.get("/api/v1/sightings/", headers=viewer_headers).status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/hotlists/",
+                headers=viewer_headers,
+                json={"plate_number": "VIEW-1", "description": "No", "category": "danger"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/devices/",
+                headers=viewer_headers,
+                json={"location_id": "LOC-VIEW-1"},
+            ).status_code,
+            403,
+        )
+
+        # Operator can create hotlists & sightings, cannot register devices
+        op_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "operator1", "password": "Secret123!"},
+        )
+        op_headers = {"Authorization": f"Bearer {op_login.json()['access_token']}"}
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/hotlists/",
+                headers=op_headers,
+                json={"plate_number": "OP-999", "description": "Watch", "category": "banned"},
+            ).status_code,
+            201,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/devices/",
+                headers=op_headers,
+                json={"location_id": "LOC-OP-1"},
+            ).status_code,
+            403,
+        )
+
+        # Admin can create new user and view audit logs
+        created_user = self.client.post(
+            "/api/v1/auth/users",
+            headers=admin_headers,
+            json={"username": "analyst2", "password": "Password99!", "role": "viewer"},
+        )
+        self.assertEqual(created_user.status_code, 201)
+        logs = self.client.get("/api/v1/auth/audit-logs", headers=admin_headers)
+        self.assertEqual(logs.status_code, 200)
+        actions = [entry["action"] for entry in logs.json()]
+        self.assertIn("hotlist.create", actions)
+        self.assertIn("user.create", actions)
+
+    def test_rate_limiting_returns_429(self):
+        headers = {"x-api-key": "test-mock-key"}
+        orig_limit = settings.RATE_LIMIT_PER_MINUTE
+        settings.RATE_LIMIT_PER_MINUTE = 3
+        rate_limiter.reset()
+        try:
+            for _ in range(3):
+                self.assertEqual(self.client.get("/api/v1/sightings/", headers=headers).status_code, 200)
+            blocked = self.client.get("/api/v1/sightings/", headers=headers)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertIn("retry-after", {k.lower() for k in blocked.headers.keys()})
+        finally:
+            settings.RATE_LIMIT_PER_MINUTE = orig_limit
+            rate_limiter.reset()
+
+    def test_websocket_alerts_auth_broadcast_and_ack(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        settings.USE_MOCK_AUTH = False
+        self._seed_user("operator_ws", "Secret123!", "operator")
+        login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "operator_ws", "password": "Secret123!"},
+        )
+        token = login.json()["access_token"]
+        op_headers = {"Authorization": f"Bearer {token}"}
+
+        # Unauthenticated WebSocket rejected with 4401
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with self.client.websocket_connect("/ws/alerts"):
+                pass
+        self.assertEqual(ctx.exception.code, 4401)
+
+        # Create hotlist and listen for real-time alert & ack broadcasts
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/hotlists/",
+                headers=op_headers,
+                json={"plate_number": "ALERT-99", "description": "Stolen", "category": "danger"},
+            ).status_code,
+            201,
+        )
+
+        with self.client.websocket_connect(f"/ws/alerts?token={token}") as ws:
+            hello = ws.receive_json()
+            self.assertEqual(hello["type"], "connected")
+            self.assertEqual(hello["subject"], "operator_ws")
+
+            sighting = self.client.post(
+                "/api/v1/sightings/",
+                headers=op_headers,
+                json={
+                    "plateNumber": "alert-99",
+                    "timestamp": "2026-01-01T16:00:00Z",
+                    "locationId": "JABLEH_NORTH",
+                },
+            )
+            self.assertEqual(sighting.status_code, 201)
+            sighting_id = sighting.json()["id"]
+
+            alert_msg = ws.receive_json()
+            self.assertEqual(alert_msg["type"], "alert")
+            self.assertEqual(alert_msg["sighting_id"], sighting_id)
+            self.assertEqual(alert_msg["plate_number"], "ALERT-99")
+            self.assertEqual(alert_msg["severity"], "critical")
+
+            ack = self.client.post(f"/api/v1/sightings/{sighting_id}/ack", headers=op_headers)
+            self.assertEqual(ack.status_code, 200)
+            self.assertEqual(ack.json()["acknowledged_by"], "operator_ws")
+
+            ack_msg = ws.receive_json()
+            self.assertEqual(ack_msg["type"], "alert_ack")
+            self.assertEqual(ack_msg["sighting_id"], sighting_id)
+            self.assertEqual(ack_msg["acknowledged_by"], "operator_ws")
 
 
 if __name__ == "__main__":

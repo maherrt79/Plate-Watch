@@ -12,7 +12,7 @@
 | Phase | Jira Epic | Timeline Window | Sprints | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 1A** | [PW-1](https://maherrt.atlassian.net/browse/PW-1) — Core Foundation, MVP & Closure Fixes | `2026-11-16` → `2026-12-06` | MVP Done (`PW-7`–`PW-10`) + Closure Fixes in Sprint 1 (`PW-11`–`PW-14`) | **Done** |
-| **Phase 1B** | [PW-2](https://maherrt.atlassian.net/browse/PW-2) — Backend Hardening, JWT/RBAC & Real-Time Alerts | `2026-11-30` → `2026-12-27` | Sprints 1–2 (`PW-15`–`PW-20`) | **Planned** |
+| **Phase 1B** | [PW-2](https://maherrt.atlassian.net/browse/PW-2) — Backend Hardening, JWT/RBAC & Real-Time Alerts | `2026-11-30` → `2026-12-27` | Sprints 1–2 (`PW-15`–`PW-17` Done; `PW-18`–`PW-20` Planned) | **In Progress (Sprint 1 Done)** |
 | **Phase 1C** | [PW-3](https://maherrt.atlassian.net/browse/PW-3) — Syrian Plate ML Models & Raspberry Pi Edge Production | `2026-12-14` → `2027-01-10` | Sprints 2–3 (`PW-21`–`PW-27`) | **Planned** |
 | **Phase 1D** | [PW-4](https://maherrt.atlassian.net/browse/PW-4) — Local Private Cloud Server Production Deployment | `2027-01-11` → `2027-01-24` | Sprint 4 (`PW-28`–`PW-31`) | **Planned** |
 | **Phase 2** | [PW-5](https://maherrt.atlassian.net/browse/PW-5) — Advanced Intelligence, Pro Analytics & Image Archival | `2027-01-25` → `2027-02-21` | Sprints 5–6 (`PW-32`–`PW-38`) | **Planned** |
@@ -87,12 +87,12 @@ flowchart LR
 
 *Goal: Replace shared web API keys with self-hosted per-user JWT/RBAC authentication and upgrade operator alerting from polling to sub-2-second WebSockets.*
 
-- [ ] **`PW-101`: Real-Time WebSocket Alerts** *(8 pts · Priority: High)*
-  - [ ] `PW-101-1` Create WebSocket endpoint `/ws/alerts` in FastAPI (3h · Backend)
-  - [ ] `PW-101-2` Implement connection manager for multi-client broadcasts (2h · Backend)
-  - [ ] `PW-101-3` Trigger WebSocket broadcast on hotlist match during sighting creation (2h · Backend)
-  - [ ] `PW-101-4` Define alert payload schema with severity levels (`critical`, `warning`, `info`) (1h · Backend)
-  - [ ] `PW-101-5` Write automated integration tests for WebSocket alerts (3h · Backend)
+- [x] **`PW-101`: Real-Time WebSocket Alerts** *(8 pts · Priority: High)*
+  - [x] `PW-101-1` Create WebSocket endpoint `/ws/alerts` in FastAPI (3h · Backend)
+  - [x] `PW-101-2` Implement connection manager for multi-client broadcasts (2h · Backend)
+  - [x] `PW-101-3` Trigger WebSocket broadcast on hotlist match during sighting creation (2h · Backend)
+  - [x] `PW-101-4` Define alert payload schema with severity levels (`critical`, `warning`, `info`) (1h · Backend)
+  - [x] `PW-101-5` Write automated integration tests for WebSocket alerts (3h · Backend)
 
 - [ ] **`PW-102`: Complete Device Health & Lifecycle Monitoring** *(5 pts · Priority: High)*
   - [x] `PW-102-2` Create CRUD endpoints `/api/v1/devices`, `/api/v1/devices/{id}` (Done in 1A)
@@ -107,19 +107,19 @@ flowchart LR
   - [ ] `PW-103-3` Add category and active/expired filtering to hotlist API (2h · Backend)
   - [ ] `PW-103-4` Create expired hotlist cleanup task (2h · Backend)
 
-- [ ] **`PW-104`: Self-Hosted User Authentication (JWT/RBAC) & API Security** *(8 pts · Priority: Highest)*
+- [x] **`PW-104`: Self-Hosted User Authentication (JWT/RBAC) & API Security** *(8 pts · Priority: Highest)*
   - [x] `PW-104-2` SHA-256 hashed API key authentication & provisioning for edge devices (Done in 1A)
-  - [ ] `PW-104-1` Implement local `users` table (Alembic migration, Argon2/bcrypt password hashing) and self-hosted FastAPI JWT auth (`/api/v1/auth/login`, `/refresh`, `/me`) (4h · Backend)
-  - [ ] `PW-104-4` Implement role-based access control (`admin`, `operator`, `viewer`) across backend endpoints and web login/protected routes (3h · Backend/Frontend)
-  - [ ] `PW-104-3` Add per-IP / per-device rate limiting middleware (2h · Backend)
-  - [ ] `PW-104-5` Add structured request logging and security audit trail for hotlist/device mutations (2h · Backend)
+  - [x] `PW-104-1` Implement local `users` table (Alembic migration `0002_phase1b_auth_alerts`, `scrypt` password hashing) and self-hosted FastAPI JWT auth (`/api/v1/auth/login`, `/refresh`, `/me`) (4h · Backend)
+  - [x] `PW-104-4` Implement role-based access control (`admin`, `operator`, `viewer`) across backend endpoints and web login/protected routes (3h · Backend/Frontend)
+  - [x] `PW-104-3` Add per-IP sliding-window rate limiting middleware (2h · Backend)
+  - [x] `PW-104-5` Add security audit trail (`audit_logs`) for login, user, hotlist, device, and alert ack mutations (2h · Backend)
 
-- [ ] **`PW-301`: Real-Time Alert Panel (WebSockets & Notifications)** *(8 pts · Priority: High)*
+- [x] **`PW-301`: Real-Time Alert Panel (WebSockets & Notifications)** *(8 pts · Priority: High)*
   - [x] `PW-301-2` Implement `AlertFeed` component with severity colors & animations (Done in 1A)
-  - [ ] `PW-301-1` Create reconnecting WebSocket client hook (`useAlertStream`) replacing 2s polling (2h · Frontend)
-  - [ ] `PW-301-3` Add configurable audio alert chime for critical alerts (2h · Frontend)
-  - [ ] `PW-301-4` Implement browser Notification API push alerts (2h · Frontend)
-  - [ ] `PW-301-5` Add alert acknowledgement state & operator audit action (2h · Frontend)
+  - [x] `PW-301-1` Create reconnecting WebSocket client hook (`useAlertStream`) replacing 2s polling (2h · Frontend)
+  - [x] `PW-301-3` Add configurable audio alert chime for critical alerts (2h · Frontend)
+  - [x] `PW-301-4` Implement browser Notification API push alerts (2h · Frontend)
+  - [x] `PW-301-5` Add alert acknowledgement state & operator audit action (`POST /api/v1/sightings/{id}/ack`) (2h · Frontend)
 
 - [ ] **`PW-302`: Complete Device Management Console** *(8 pts · Priority: High)*
   - [x] `PW-302-1` Create `DevicesPage` with registration, one-time API key banner, active toggle, and delete confirmation (Done in 1A)

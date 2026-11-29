@@ -1,13 +1,15 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, List, Optional
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.api import deps
+from app.services.alert_ws import alert_manager, map_category_to_severity
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -16,7 +18,7 @@ router = APIRouter()
 @router.get("/stats", response_model=schemas.SightingStats)
 def get_stats(
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
 ) -> Any:
     """
     Get sighting statistics.
@@ -44,11 +46,12 @@ def get_stats(
 def create_sighting(
     *,
     db: Session = Depends(deps.get_db),
+    background_tasks: BackgroundTasks,
     sighting_in: schemas.SightingCreate,
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "device")),
 ) -> Any:
     """
-    Create new sighting.
+    Create new sighting and broadcast hotlist matches over /ws/alerts.
     """
     is_hot = False
     hotlist_category = None
@@ -80,6 +83,69 @@ def create_sighting(
     db.add(sighting)
     db.commit()
     db.refresh(sighting)
+
+    if is_hot:
+        background_tasks.add_task(
+            alert_manager.broadcast_json,
+            {
+                "type": "alert",
+                "sighting_id": str(sighting.id),
+                "plate_number": sighting.plate_number,
+                "location_id": sighting.location_id,
+                "category": sighting.hotlist_category,
+                "severity": map_category_to_severity(sighting.hotlist_category),
+                "timestamp": sighting.timestamp.isoformat(),
+                "acknowledged_at": None,
+                "acknowledged_by": None,
+            },
+        )
+
+    return sighting
+
+
+@router.post("/{id}/ack", response_model=schemas.Sighting)
+def acknowledge_sighting_alert(
+    *,
+    db: Session = Depends(deps.get_db),
+    background_tasks: BackgroundTasks,
+    id: UUID,
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator")),
+) -> Any:
+    """
+    Acknowledge a hotlist sighting alert and notify connected WebSocket clients.
+    """
+    sighting = db.query(models.Sighting).filter(models.Sighting.id == id).first()
+    if not sighting:
+        raise HTTPException(status_code=404, detail="Sighting not found")
+
+    if sighting.acknowledged_at is None:
+        sighting.acknowledged_at = datetime.now(timezone.utc)
+        sighting.acknowledged_by = principal.subject
+        deps.record_audit_event(
+            db,
+            actor=principal.subject,
+            action="alert.ack",
+            target_type="sighting",
+            target_id=str(sighting.id),
+            details={"plate_number": sighting.plate_number, "location_id": sighting.location_id},
+        )
+        db.commit()
+        db.refresh(sighting)
+
+    background_tasks.add_task(
+        alert_manager.broadcast_json,
+        {
+            "type": "alert_ack",
+            "sighting_id": str(sighting.id),
+            "plate_number": sighting.plate_number,
+            "location_id": sighting.location_id,
+            "category": sighting.hotlist_category,
+            "severity": map_category_to_severity(sighting.hotlist_category),
+            "timestamp": sighting.timestamp.isoformat(),
+            "acknowledged_at": sighting.acknowledged_at.isoformat() if sighting.acknowledged_at else None,
+            "acknowledged_by": sighting.acknowledged_by,
+        },
+    )
     return sighting
 
 
@@ -87,7 +153,7 @@ def create_sighting(
 def read_sightings(
     response: Response,
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=100),
     plateNumber: Optional[str] = None,

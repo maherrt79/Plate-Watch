@@ -1,26 +1,112 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 import type { Sighting } from '../types/sighting';
 import { formatApiError } from '../utils/errorFormat';
 
 export { formatApiError };
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-const API_KEY = import.meta.env.VITE_API_KEY || 'dev-api-key-123';
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+export const FALLBACK_API_KEY = import.meta.env.VITE_API_KEY || 'dev-api-key-123';
+
+const ACCESS_TOKEN_KEY = 'pw_access_token';
+const REFRESH_TOKEN_KEY = 'pw_refresh_token';
+
+export const getStoredAccessToken = (): string | null =>
+    typeof localStorage !== 'undefined' ? localStorage.getItem(ACCESS_TOKEN_KEY) : null;
+
+export const getStoredRefreshToken = (): string | null =>
+    typeof localStorage !== 'undefined' ? localStorage.getItem(REFRESH_TOKEN_KEY) : null;
+
+export const setAuthTokens = (accessToken: string, refreshToken: string): void => {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+    localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+};
+
+export const clearAuthTokens = (): void => {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+};
+
+let authExpiredHandler: (() => void) | null = null;
+export const setAuthExpiredHandler = (handler: (() => void) | null): void => {
+    authExpiredHandler = handler;
+};
 
 export const api = axios.create({
     baseURL: API_URL,
-    headers: {
-        'x-api-key': API_KEY
-    }
 });
+
+api.interceptors.request.use((config) => {
+    const token = getStoredAccessToken();
+    config.headers = config.headers ?? {};
+    if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+        delete config.headers['x-api-key'];
+    } else if (FALLBACK_API_KEY) {
+        config.headers['x-api-key'] = FALLBACK_API_KEY;
+    }
+    return config;
+});
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function attemptTokenRefresh(): Promise<string | null> {
+    const refreshToken = getStoredRefreshToken();
+    if (!refreshToken) return null;
+    if (!refreshPromise) {
+        refreshPromise = axios
+            .post<TokenResponse>(`${API_URL}/auth/refresh`, { refresh_token: refreshToken })
+            .then((res) => {
+                setAuthTokens(res.data.access_token, res.data.refresh_token);
+                return res.data.access_token;
+            })
+            .catch(() => {
+                clearAuthTokens();
+                return null;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
+}
 
 export const setupInterceptors = (
     showToast: (msg: string, type: 'error' | 'success' | 'info' | 'warning') => void
 ): (() => void) => {
     const interceptorId = api.interceptors.response.use(
         (response) => response,
-        (error) => {
-            showToast(formatApiError(error), 'error');
+        async (error) => {
+            const originalConfig = (error?.config ?? {}) as AxiosRequestConfig & { _retry?: boolean };
+            const status = error?.response?.status;
+            const reqUrl = String(originalConfig?.url || '');
+
+            if (
+                status === 401 &&
+                !originalConfig._retry &&
+                !reqUrl.includes('/auth/login') &&
+                !reqUrl.includes('/auth/refresh') &&
+                getStoredRefreshToken()
+            ) {
+                originalConfig._retry = true;
+                const nextAccess = await attemptTokenRefresh();
+                if (nextAccess) {
+                    originalConfig.headers = {
+                        ...(originalConfig.headers ?? {}),
+                        Authorization: `Bearer ${nextAccess}`,
+                    };
+                    return api.request(originalConfig);
+                }
+                authExpiredHandler?.();
+            } else if (status === 401 && !reqUrl.includes('/auth/login')) {
+                clearAuthTokens();
+                authExpiredHandler?.();
+            }
+
+            if (status !== 401 || reqUrl.includes('/auth/login')) {
+                showToast(formatApiError(error), 'error');
+            }
             return Promise.reject(error);
         }
     );
@@ -28,6 +114,50 @@ export const setupInterceptors = (
     return () => {
         api.interceptors.response.eject(interceptorId);
     };
+};
+
+export type RoleType = 'admin' | 'operator' | 'viewer';
+
+export interface AuthUser {
+    id: string;
+    username: string;
+    email?: string | null;
+    role: RoleType;
+    is_active: boolean;
+    created_at: string;
+}
+
+export interface TokenResponse {
+    access_token: string;
+    refresh_token: string;
+    token_type: string;
+    user: AuthUser;
+}
+
+export const loginUser = async (username: string, password: string): Promise<TokenResponse> => {
+    const response = await api.post<TokenResponse>('/auth/login', { username, password });
+    setAuthTokens(response.data.access_token, response.data.refresh_token);
+    return response.data;
+};
+
+export const getCurrentUser = async (): Promise<AuthUser> => {
+    const response = await api.get<AuthUser>('/auth/me');
+    return response.data;
+};
+
+export const getUsers = async (): Promise<AuthUser[]> => {
+    const response = await api.get<AuthUser[]>('/auth/users');
+    return response.data;
+};
+
+export const createUser = async (payload: {
+    username: string;
+    password: string;
+    role: RoleType;
+    email?: string;
+}): Promise<AuthUser> => {
+    const response = await api.post<AuthUser>('/auth/users', payload);
+    return response.data;
 };
 
 export interface SightingsQueryParams {
@@ -62,6 +192,11 @@ export const getSightingsPage = async (params?: SightingsQueryParams): Promise<S
         items: response.data,
         total: Number.isFinite(parsedTotal) ? parsedTotal : response.data.length,
     };
+};
+
+export const acknowledgeSightingAlert = async (sightingId: string): Promise<Sighting> => {
+    const response = await api.post<Sighting>(`/sightings/${sightingId}/ack`);
+    return response.data;
 };
 
 export interface SightingStats {

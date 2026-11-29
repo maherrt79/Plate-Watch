@@ -22,6 +22,8 @@ from app.models.base import Base
 from app.models.sighting import Sighting
 from app.models.device import Device
 from app.models.hotlist import Hotlist
+from app.models.user import User
+from app.models.audit_log import AuditLog
 from app.core.config import settings
 
 # this is the Alembic Config object, which provides

@@ -26,9 +26,20 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     AUTO_CREATE_TABLES: bool = True
 
-    # Auth (Local Dev)
+    # Auth (Local Dev & Self-Hosted JWT)
     USE_MOCK_AUTH: bool = False
     MOCK_API_KEY: str = "dev-api-key-123"
+    JWT_SECRET_KEY: str = "dev-local-jwt-secret-change-in-prod"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    BOOTSTRAP_ADMIN_USERNAME: str = "admin"
+    BOOTSTRAP_ADMIN_PASSWORD: str = "admin123"
+
+    # Rate Limiting
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_PER_MINUTE: int = 120
+    LOGIN_RATE_LIMIT_PER_MINUTE: int = 10
 
     model_config = SettingsConfigDict(
         case_sensitive=True,

@@ -21,4 +21,6 @@ class Sighting(Base):
     vehicle_model = Column(String, nullable=True)
     vehicle_color = Column(String, nullable=True)
     direction = Column(String, nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    acknowledged_by = Column(String(64), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -17,7 +17,7 @@ router = APIRouter()
 @router.get("/", response_model=List[schemas.Device])
 def read_devices(
     db: Session = Depends(deps.get_db),
-    _: str = Depends(deps.verify_api_key),
+    _: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "viewer", "device")),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ) -> Any:
@@ -32,7 +32,7 @@ def create_device(
     *,
     db: Session = Depends(deps.get_db),
     device_in: schemas.DeviceCreate,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin")),
 ) -> Any:
     """
     Register a new edge device and issue a one-time API key.
@@ -57,6 +57,15 @@ def create_device(
     )
     db.add(device)
     try:
+        db.flush()
+        deps.record_audit_event(
+            db,
+            actor=principal.subject,
+            action="device.create",
+            target_type="device",
+            target_id=str(device.id),
+            details={"location_id": device.location_id, "api_key_id": api_key_id},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -80,7 +89,7 @@ def update_device(
     db: Session = Depends(deps.get_db),
     id: UUID,
     device_in: schemas.DeviceUpdate,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin")),
 ) -> Any:
     """
     Update device status (e.g., activate/deactivate).
@@ -92,6 +101,14 @@ def update_device(
     if device_in.isActive is not None:
         device.is_active = device_in.isActive
 
+    deps.record_audit_event(
+        db,
+        actor=principal.subject,
+        action="device.update",
+        target_type="device",
+        target_id=str(device.id),
+        details={"location_id": device.location_id, "is_active": device.is_active},
+    )
     db.commit()
     db.refresh(device)
     return device
@@ -102,11 +119,14 @@ def device_heartbeat(
     *,
     db: Session = Depends(deps.get_db),
     id: UUID,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin", "operator", "device")),
 ) -> Any:
     """
     Record an edge device heartbeat.
     """
+    if principal.kind == "device" and principal.device and principal.device.id != id:
+        raise HTTPException(status_code=403, detail="Device can only report its own heartbeat")
+
     device = db.query(models.Device).filter(models.Device.id == id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
@@ -122,7 +142,7 @@ def delete_device(
     *,
     db: Session = Depends(deps.get_db),
     id: UUID,
-    _: str = Depends(deps.verify_api_key),
+    principal: deps.AuthPrincipal = Depends(deps.require_roles("admin")),
 ) -> Any:
     """
     Delete a registered device.
@@ -130,6 +150,15 @@ def delete_device(
     device = db.query(models.Device).filter(models.Device.id == id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
+    location_id = device.location_id
     db.delete(device)
+    deps.record_audit_event(
+        db,
+        actor=principal.subject,
+        action="device.delete",
+        target_type="device",
+        target_id=str(id),
+        details={"location_id": location_id},
+    )
     db.commit()
     return device

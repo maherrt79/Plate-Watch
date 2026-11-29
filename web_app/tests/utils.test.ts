@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { formatApiError } from '../src/utils/errorFormat.ts';
 import { filterRecentAlerts, toUtcDateRange } from '../src/utils/alertFilters.ts';
 import { getCategoryStyle } from '../src/utils/hotlistColors.ts';
+import { buildAlertWsUrl, mapAlertEventToFeedItem, mergeLiveAlerts } from '../src/utils/alertStream.ts';
 import type { Sighting } from '../src/types/sighting.ts';
 
 test('formatApiError handles string, 422 array, object, Error, and unknown', () => {
@@ -100,4 +101,51 @@ test('getCategoryStyle maps known categories case-insensitively and falls back t
     assert.equal(getCategoryStyle('info').color, 'info');
     assert.equal(getCategoryStyle('other').label, 'Unknown');
     assert.equal(getCategoryStyle(undefined).label, 'Unknown');
+});
+
+test('alertStream helpers build WebSocket URL, map events, and merge acknowledgements', () => {
+    assert.equal(
+        buildAlertWsUrl('http://localhost:8000/api/v1', 'jwt-abc', 'fallback-key'),
+        'ws://localhost:8000/ws/alerts?token=jwt-abc'
+    );
+    assert.equal(
+        buildAlertWsUrl('https://plate.local/api/v1', null, 'pw_123'),
+        'wss://plate.local/ws/alerts?api_key=pw_123'
+    );
+
+    const mapped = mapAlertEventToFeedItem(
+        {
+            type: 'alert',
+            sighting_id: 's-1',
+            plate_number: 'ABC-123',
+            location_id: 'JABLEH_NORTH',
+            category: 'danger',
+            severity: 'critical',
+            timestamp: '2026-11-29T10:00:00Z',
+        },
+        (iso) => iso
+    );
+    assert.ok(mapped);
+    assert.equal(mapped.severity, 'critical');
+    assert.equal(mapped.message, 'DANGER');
+
+    const initial = mergeLiveAlerts([], {
+        type: 'alert',
+        sighting_id: 's-1',
+        plate_number: 'ABC-123',
+        location_id: 'JABLEH_NORTH',
+        category: 'danger',
+        severity: 'critical',
+        timestamp: '2026-11-29T10:00:00Z',
+    }, 25, (iso) => iso);
+    assert.equal(initial.length, 1);
+
+    const acked = mergeLiveAlerts(initial, {
+        type: 'alert_ack',
+        sighting_id: 's-1',
+        acknowledged_at: '2026-11-29T10:01:00Z',
+        acknowledged_by: 'admin',
+    });
+    assert.equal(acked[0].acknowledgedBy, 'admin');
+    assert.equal(acked[0].acknowledgedAt, '2026-11-29T10:01:00Z');
 });

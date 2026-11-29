@@ -12,6 +12,8 @@ pip-log.txt
 pip-delete-this-directory.txt
 .pytest_cache/
 edge_device/data/
+data/
+*.db
 
 # Node
 node_modules/
