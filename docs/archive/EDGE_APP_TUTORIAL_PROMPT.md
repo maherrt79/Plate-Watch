@@ -1,3 +1,5 @@
+> **Archived / Historical Document:** Original step-by-step ANPR learning prompt. Active edge architecture and tasks live in [spec-driven/design.md](../../spec-driven/design.md) and [spec-driven/tasks.md](../../spec-driven/tasks.md).
+
 # Project: Build a DIY License Plate Reader (ANPR) from Scratch
 
 ## Context

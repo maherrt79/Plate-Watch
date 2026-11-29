@@ -1,3 +1,7 @@
+import os
+import sys
+import os
+import sys
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
@@ -5,10 +9,19 @@ from sqlalchemy import pool
 
 from alembic import context
 
+BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, BACKEND_ROOT)
+
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 # Import your models here
 from app.models.base import Base
 from app.models.sighting import Sighting
 from app.models.device import Device
+from app.models.hotlist import Hotlist
 from app.core.config import settings
 
 # this is the Alembic Config object, which provides

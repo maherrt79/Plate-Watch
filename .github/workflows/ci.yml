@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Run backend tests
+        run: pytest backend/tests -v
+      - name: Verify Alembic migrations
+        run: |
+          cd backend
+          export DATABASE_URL=sqlite:///ci_alembic.db
+          alembic upgrade head
+          alembic current
+          rm -f ci_alembic.db
+
+  edge-device:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lightweight edge test dependencies
+        run: pip install pyyaml==6.0.3 requests==2.32.5 opencv-python-headless==4.11.0.86 numpy==1.26.4
+      - name: Run edge unit tests
+        working-directory: edge_device
+        run: python -m unittest discover -s tests -v
+
+  web-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web_app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Test, lint, typecheck, and build
+        run: npm test && npm run lint && npm run typecheck && npm run build

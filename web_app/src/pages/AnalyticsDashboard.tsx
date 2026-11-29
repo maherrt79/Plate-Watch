@@ -12,6 +12,7 @@ import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
 import RouteIcon from '@mui/icons-material/Route';
 import { getConvoyAnalysis, getODMatrix } from '../services/api';
 import { format } from 'date-fns';
+import { toUtcDateRange } from '../utils/alertFilters';
 
 const ConvoyAnalysis: React.FC = () => {
     const [plateInput, setPlateInput] = useState('');
@@ -26,8 +27,9 @@ const ConvoyAnalysis: React.FC = () => {
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault();
-        if (plateInput) {
-            setSearchPlate(plateInput);
+        const normalized = plateInput.trim().toUpperCase();
+        if (normalized) {
+            setSearchPlate(normalized);
         }
     };
 
@@ -148,56 +150,102 @@ const ConvoyAnalysis: React.FC = () => {
 };
 
 const ODMatrix: React.FC = () => {
-    const { data: matrix, isLoading } = useQuery({
-        queryKey: ['od-matrix'],
-        queryFn: () => getODMatrix(),
+    const [startDate, setStartDate] = useState('');
+    const [endDate, setEndDate] = useState('');
+    const range = toUtcDateRange(startDate, endDate);
+
+    const { data: matrix, isLoading, isError } = useQuery({
+        queryKey: ['od-matrix', range.startDate, range.endDate],
+        queryFn: () => getODMatrix(range.startDate, range.endDate),
     });
 
-    if (isLoading) return <CircularProgress />;
-    if (!matrix || matrix.length === 0) return <Typography>No trip data available.</Typography>;
-
-    // Extract unique locations
-    const locations = Array.from(new Set([
-        ...matrix.map(m => m.origin),
-        ...matrix.map(m => m.destination)
-    ])).sort();
+    const locations = matrix
+        ? Array.from(new Set([...matrix.map((m) => m.origin), ...matrix.map((m) => m.destination)])).sort()
+        : [];
 
     return (
         <Box>
             <Typography variant="body1" color="textSecondary" paragraph>
                 Visualize traffic flow between locations. Rows represent Origins, Columns represent Destinations.
             </Typography>
-            <Paper sx={{ overflowX: 'auto' }}>
-                <Table>
-                    <TableHead>
-                        <TableRow>
-                            <TableCell sx={{ fontWeight: 'bold' }}>Origin \ Destination</TableCell>
-                            {locations.map(loc => (
-                                <TableCell key={loc} align="center" sx={{ fontWeight: 'bold' }}>{loc}</TableCell>
-                            ))}
-                        </TableRow>
-                    </TableHead>
-                    <TableBody>
-                        {locations.map(origin => (
-                            <TableRow key={origin}>
-                                <TableCell sx={{ fontWeight: 'bold' }}>{origin}</TableCell>
-                                {locations.map(dest => {
-                                    const entry = matrix.find(m => m.origin === origin && m.destination === dest);
-                                    const count = entry ? entry.count : 0;
-                                    return (
-                                        <TableCell key={dest} align="center" sx={{
-                                            bgcolor: count > 0 ? `rgba(25, 118, 210, ${Math.min(count / 10, 0.5)})` : 'inherit',
-                                            fontWeight: count > 0 ? 'bold' : 'normal'
-                                        }}>
-                                            {count > 0 ? count : '-'}
-                                        </TableCell>
-                                    );
-                                })}
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
+            <Paper sx={{ p: 2, mb: 3 }}>
+                <Grid container spacing={2} alignItems="center">
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                        <TextField
+                            label="Start Date"
+                            type="date"
+                            value={startDate}
+                            onChange={(e) => setStartDate(e.target.value)}
+                            fullWidth
+                            size="small"
+                            InputLabelProps={{ shrink: true }}
+                        />
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                        <TextField
+                            label="End Date"
+                            type="date"
+                            value={endDate}
+                            onChange={(e) => setEndDate(e.target.value)}
+                            fullWidth
+                            size="small"
+                            InputLabelProps={{ shrink: true }}
+                        />
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                        <Button
+                            variant="outlined"
+                            fullWidth
+                            disabled={!startDate && !endDate}
+                            onClick={() => {
+                                setStartDate('');
+                                setEndDate('');
+                            }}
+                        >
+                            Clear Dates
+                        </Button>
+                    </Grid>
+                </Grid>
             </Paper>
+
+            {isLoading && <CircularProgress />}
+            {isError && <Typography color="error">Failed to load Origin-Destination data.</Typography>}
+            {!isLoading && !isError && (!matrix || matrix.length === 0) && (
+                <Typography>No trip data available.</Typography>
+            )}
+            {!isLoading && !isError && matrix && matrix.length > 0 && (
+                <Paper sx={{ overflowX: 'auto' }}>
+                    <Table>
+                        <TableHead>
+                            <TableRow>
+                                <TableCell sx={{ fontWeight: 'bold' }}>Origin \ Destination</TableCell>
+                                {locations.map(loc => (
+                                    <TableCell key={loc} align="center" sx={{ fontWeight: 'bold' }}>{loc}</TableCell>
+                                ))}
+                            </TableRow>
+                        </TableHead>
+                        <TableBody>
+                            {locations.map(origin => (
+                                <TableRow key={origin}>
+                                    <TableCell sx={{ fontWeight: 'bold' }}>{origin}</TableCell>
+                                    {locations.map(dest => {
+                                        const entry = matrix.find(m => m.origin === origin && m.destination === dest);
+                                        const count = entry ? entry.count : 0;
+                                        return (
+                                            <TableCell key={dest} align="center" sx={{
+                                                bgcolor: count > 0 ? `rgba(25, 118, 210, ${Math.min(count / 10, 0.5)})` : 'inherit',
+                                                fontWeight: count > 0 ? 'bold' : 'normal'
+                                            }}>
+                                                {count > 0 ? count : '-'}
+                                            </TableCell>
+                                        );
+                                    })}
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </Paper>
+            )}
         </Box>
     );
 };

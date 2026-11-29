@@ -1,3 +1,5 @@
+> **Archived / Historical Document:** Original Command Center UI/UX theme prompt. Design tokens and dark theme are implemented in `web_app/`; active specifications live in [spec-driven/design.md](../../spec-driven/design.md) and [spec-driven/tasks.md](../../spec-driven/tasks.md).
+
 # UI/UX Overhaul: "Plate-Watch" Command Center
 
 ## Role Definition

@@ -1,3 +1,5 @@
+> **Archived / Historical Document:** Superseded by the implemented YOLO11 + PaddleOCR edge pipeline and the canonical roadmap at [spec-driven/tasks.md](../../spec-driven/tasks.md).
+
 # Edge App Local Implementation Plan
 
 ## Goal

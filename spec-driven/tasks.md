@@ -1,710 +1,284 @@
-# Implementation Plan
+# Plate-Watch Master Roadmap & Implementation Plan
 
-This implementation plan breaks down the Plate-Watch system into discrete, actionable coding tasks. Each task builds incrementally on previous tasks and references specific requirements from the requirements document.
+> **Canonical Roadmap** | Single source of truth consolidating development tasks, Jira-compatible story keys (`PW-xxx`), and deployment milestones.  
+> **Architecture Standard:** **Local Private Cloud ("The Local-First Standard")** in Phase 1; AWS Cloud & Hybrid options live in **Future / Optional**.  
+> **Live Jira Scrum Project (`PW`):** [Board](https://maherrt.atlassian.net/jira/software/c/projects/PW/boards/36) · [Backlog](https://maherrt.atlassian.net/jira/software/c/projects/PW/boards/36/backlog) · [Timeline](https://maherrt.atlassian.net/jira/software/c/projects/PW/boards/36/timeline) (`maherrt.atlassian.net`)  
+> **Related Docs:** [System Design](./design.md) · [Requirements](./Requirements.md) · [Advanced Analytics Spec](./ADVANCED_ANALYTICS_SPEC.md) · [Deployment Strategy](../DEPLOYMENT_STRATEGY.md) · [Local Setup Guide](../LOCAL_DEPLOYMENT.md)
 
-## Implementation Order
+---
 
-The project follows a "Local-First" development strategy, split into three major phases:
+## Roadmap Overview & Jira Timeline Sync
 
-1.  **Phase 1: Local Development Foundation** (L1-L4)
-    - Establish local Docker environment, local backend, and reactive web app.
-    - Implement core "Edge Device" logic with local video simulation.
-    - **Status**: Completed.
+| Phase | Jira Epic | Timeline Window | Sprints | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 1A** | [PW-1](https://maherrt.atlassian.net/browse/PW-1) — Core Foundation, MVP & Closure Fixes | `2026-11-16` → `2026-12-06` | MVP Done (`PW-7`–`PW-10`) + Closure Fixes in Sprint 1 (`PW-11`–`PW-14`) | **Done** |
+| **Phase 1B** | [PW-2](https://maherrt.atlassian.net/browse/PW-2) — Backend Hardening, JWT/RBAC & Real-Time Alerts | `2026-11-30` → `2026-12-27` | Sprints 1–2 (`PW-15`–`PW-20`) | **Planned** |
+| **Phase 1C** | [PW-3](https://maherrt.atlassian.net/browse/PW-3) — Syrian Plate ML Models & Raspberry Pi Edge Production | `2026-12-14` → `2027-01-10` | Sprints 2–3 (`PW-21`–`PW-27`) | **Planned** |
+| **Phase 1D** | [PW-4](https://maherrt.atlassian.net/browse/PW-4) — Local Private Cloud Server Production Deployment | `2027-01-11` → `2027-01-24` | Sprint 4 (`PW-28`–`PW-31`) | **Planned** |
+| **Phase 2** | [PW-5](https://maherrt.atlassian.net/browse/PW-5) — Advanced Intelligence, Pro Analytics & Image Archival | `2027-01-25` → `2027-02-21` | Sprints 5–6 (`PW-32`–`PW-38`) | **Planned** |
+| **Future / Optional** | [PW-6](https://maherrt.atlassian.net/browse/PW-6) — Hybrid Control Plane & AWS Cloud Migration (Plan B) | `2027-02-22` → `2027-03-21` | Unscheduled Backlog (`PW-39`–`PW-40`) | **Optional / Backlog** |
 
-2.  **Phase 2: Advanced Features & Refinement** (A1-A4)
-    - Implement advanced logic: Hotlists, MMC (Make/Model/Color), Direction, and Map Analytics.
-    - Polish UI/UX and improve operational stability (Error handling, Fuzzy search).
-    - **Status**: Mostly Completed.
+### 12-Week Scrum Sprint Schedule (Board `36`)
 
-3.  **Phase 3: Real Edge Device Deployment (Pilot)** (E1-E3)
-    - Deploy code to a physical Raspberry Pi.
-    - Connect Pi to Laptop via Tailscale ("Virtual Cable") for initial real-world testing.
-    - **Status**: Pending.
+| Sprint | Dates | Focus & Synced Jira Keys |
+| :--- | :--- | :--- |
+| **Sprint 1** (ID `36`) | `2026-11-30` → `2026-12-13` | Phase 1A closure gap fixes (`PW-11`–`PW-14`) + Self-Hosted JWT/RBAC (`PW-15`) + WebSocket Alerts (`PW-16`, `PW-17`) |
+| **Sprint 2** (ID `37`) | `2026-12-14` → `2026-12-27` | Device health & map status (`PW-18`, `PW-19`) + Hotlist enhancements (`PW-20`) + Pluggable Syrian/EU validators (`PW-21`) + Syrian Dataset & YOLO11n Detector (`PW-22`) |
+| **Sprint 3** (ID `38`) | `2026-12-28` → `2027-01-10` | Syrian OCR & ONNX/NCNN Export (`PW-23`) + Pi 4 10+ FPS Optimization (`PW-24`) + Queue cap (`PW-25`) + `deploy_edge.sh` (`PW-26`) + Physical Pi Tailscale Pilot (`PW-27`) |
+| **Sprint 4** (ID `39`) | `2027-01-11` → `2027-01-24` | Local Private Cloud Production: `docker-compose.prod.yml` & PostgreSQL 16 + Nginx TLS (`PW-28`), Nightly `pg_dump` backups (`PW-29`), Tailscale ACLs (`PW-30`), JSON Logs & Prometheus (`PW-31`) |
+| **Sprint 5** (ID `40`) | `2027-01-25` → `2027-02-07` | Phase 2 Pro Analytics: `A3.5` Routine Analysis (`PW-32`), `A3.6` Stakeout Mode (`PW-33`), Hourly Time-Series Chart (`PW-34`) |
+| **Sprint 6** (ID `41`) | `2027-02-08` → `2027-02-21` | Server-Side RAID Image Upload & Modal (`PW-35`), Syrian Active-Learning Misread Loop (`PW-36`), Real Edge MMC/Direction/Dwell (`PW-37`), External Notifications (`PW-38`) |
 
-4.  **Phase 4: Local Server Migration** (D1-D4)
-    - Deploy the system on self-hosted hardware (Local Server).
-    - Establish secure production environment (Backups, Production Docker).
-    - **Status**: Pending.
+```mermaid
+flowchart LR
+    P1A["Phase 1A: Core Foundation (Done)"] --> P1B["Phase 1B: Auth, Hardening & WebSockets"]
+    P1A --> P1C["Phase 1C: Syrian ML & Raspberry Pi Edge"]
+    P1B --> P1D["Phase 1D: Local Private Cloud Server"]
+    P1C --> P1D
+    P1D --> P2["Phase 2: Pro Analytics & Image Archival"]
+    P2 --> OPT["Future / Optional: Hybrid & AWS Cloud"]
+```
 
-5.  **Phase 5: Future Cloud Migration** (Plan B)
-    - Optional migration to managed AWS options.
-    - **Status**: On Hold.
+---
 
-## Task List
+## Phase 1: Local Private Cloud ("The Local-First Standard")
 
-### Phase 1: Local Development Foundation
+### Phase 1A: Core Local Foundation & MVP *(Completed)*
 
-- [x] **L1. Local Environment Setup**
-  - [x] L1.1 Create `docker-compose.yml`
-    - Define `db` service (PostgreSQL 14)
-    - Define `backend` service (FastAPI)
-    - Define `adminer` service (Database GUI)
-    - Configure networking and volumes
-  - [x] L1.2 Configure Local Environment Variables
-    - Create `.env.example` and `.env`
-    - Set DB credentials, API URLs, and "Dev Auth" flags
+- [x] **L1. Local Environment & Quality Tooling**
+  - [x] L1.1 `docker-compose.yml` with PostgreSQL (with `pg_isready` healthcheck), FastAPI backend (`python:3.12-slim`), and Adminer
+  - [x] L1.2 Local environment config (`.env.example`, `.env` untracked in Git, `deploy_local.sh` supporting `docker compose`)
+  - [x] L1.3 Reproducible local test environment (`backend/.venv`, pinned `requirements.txt` / `requirements-dev.txt`, unified `./run_tests.sh`)
+  - [x] L1.4 GitHub Actions CI workflow (`.github/workflows/ci.yml` running backend `pytest` + Alembic check, edge `unittest`, and web `node --test` + lint + typecheck + build)
 
-- [x] **L2. Cloud Backend (Local)**
-  - [x] L2.1 Initialize FastAPI Project
-    - Set up `app/` structure
-    - Configure SQLAlchemy for local Postgres
-  - [x] L2.2 Implement Core Models & Schemas
-    - `Sighting` model and migration
-    - `Device` model and migration
-  - [x] L2.3 Implement Ingestion API
-    - `POST /api/v1/sightings`
-    - Mock API Key validation for local dev
-  - [x] L2.4 Implement Query API
-    - `GET /api/v1/sightings`
-    - Mock User Auth for local dev
+- [x] **L2. Core Backend API & Database**
+  - [x] L2.1 FastAPI + SQLAlchemy 2.x + Pydantic v2 project structure with `/health` check and safe CORS config
+  - [x] L2.2 Core models & Alembic migration (`0001_initial_schema`: `sightings`, `hotlists`, `devices` with composite indexes and unique plate constraint)
+  - [x] L2.3 Ingestion & Query APIs (`POST/GET /api/v1/sightings/`, `/sightings/stats`, `X-Total-Count` pagination header, case-insensitive hotlist matching)
+  - [x] L2.4 Fail-closed API key authentication (`verify_api_key`: mock mode for dev, SHA-256 `Device.api_key_hash` lookup in production)
+  - [x] L2.5 Core Device Registry & Hotlist CRUD (`/api/v1/devices/`, `/api/v1/hotlists/`)
+  - [x] L2.6 Baseline Analytics APIs (batched `/api/v1/analytics/convoy` and SQL `LAG()` `/api/v1/analytics/od-matrix` with date validation)
 
-- [x] **L3. Web Application (Local)**
-  - [x] L3.1 Initialize React + Vite Project
-  - [x] L3.2 Implement Sightings Dashboard
-    - Connect to `http://localhost:8000`
-    - Display sightings list
-  - [x] L3.3 Implement Search & Filter
-    - [x] Plate search input
-    - [x] Date/Location filters
+- [x] **L3. Web Application Foundation & Command Center UI (`PW-303`, `PW-304` Core)**
+  - [x] L3.1 React 19 + TypeScript + Vite 7 + MUI 7 + Tailwind CSS v4 + TanStack Query + React Router v7
+  - [x] L3.2 `PW-303` Command Center dark theme (`PW-303-1` Void palette, `PW-303-2` glassmorphism panels, `PW-303-3` alert pulse animations, `PW-303-4` dark map tiles, `PW-303-5` monospace plate/time display)
+  - [x] L3.3 `PW-304-1` / `PW-304-2` Advanced sighting search & server-backed paginated table (`SightingsList`, debounced fuzzy plate search, UTC date range filters)
+  - [x] L3.4 Hotlist Management UI (`HotlistManager` with category badges and delete confirmation dialog)
+  - [x] L3.5 `PW-304-5` Interactive Map Dashboard (`MapDashboard`, `CityMap` with Jableh entrances, `leaflet.heat` density layer, numbered vehicle trajectories, grouped location markers)
+  - [x] L3.6 Analytics Dashboard (Convoy Analysis & OD Matrix with date range filters) and Devices Management page (`/devices`)
+  - [x] L3.7 Operational polish: Axios error formatting + interceptor cleanup, `ErrorBoundary`, lazy route code splitting, and native Node unit tests (`web_app/tests/`)
 
-- [x] **L4. Edge Device (Local Simulation)**
-  - [x] L4.1 Initialize Python Edge Project
-  - [x] L4.2 Implement Video Processor
-    - [x] Support reading from video file source
-    - [x] Support reading from Webcam source
-  - [x] L4.3 Implement Mock AI Pipeline
-    - Option to use pre-recorded detections (for faster dev) OR actual YOLO/OCR
-  - [x] L4.4 Implement API Client
-    - Send data to `http://localhost:8000`
-  - [x] L4.5 Input Configuration
-    - Unified config for Mock/Video/Webcam modes with CLI overrides
+- [x] **L4. Edge Device Core ANPR & Local Resilience**
+  - [x] L4.1 Unified Edge Device app (`edge_device/main.py`) with CLI mode overrides (`mock`/`video`/`camera`) and env var overrides (`PLATEWATCH_*`)
+  - [x] L4.2 Real ANPR pipeline (`RealVideoProcessor`: YOLO11 vehicle & plate detection, PaddleOCR, positional consensus voting, normalized confidence, automatic track eviction, live stream reconnect backoff)
+  - [x] L4.3 Configurable plate validation (`UK` and `GENERIC` / custom regex)
+  - [x] L4.4 Asynchronous `CloudClient` with persistent `requests.Session`, exponential backoff retries, local SQLite offline queue (`pending_sightings.db`), and periodic device heartbeats
+  - [x] L4.5 Local representative JPEG capture (`YYYYMMDDHHMMSS_<plate>.jpg`) with 7-day rolling retention pruning (`ImageStorageManager`) and unit test suite (`edge_device/tests/`)
 
-### Phase 2: Advanced Features (Local)
-- [x] **A1. Hotlists & Alerts**
-  - [x] A1.1 Backend: Hotlist Model & API
-  - [x] A1.2 Backend: Alerting Logic (Check sighting against hotlist)
-  - [x] A1.3 Frontend: Hotlist Management UI
-  - [x] A1.4 Frontend: Visual Alert on Dashboard
-  - [ ] A1.5 Notification Integrations (SMS/Email)
+- [x] **L5. Phase 1A Closure Gap Fixes *(Sprint 1 — Review Findings)***
+  - [x] `PW-11` Add `SIGTERM` graceful shutdown handler & `EDGE_ROOT`-relative config resolution in `edge_device/main.py`
+  - [x] `PW-12` Enforce `^[A-Za-z0-9_-]+$` regex validation on backend `DeviceBase.locationId`
+  - [x] `PW-13` Add `Clear Filters` reset button to `SightingsFilter.tsx` in `web_app`
+  - [x] `PW-14` Run live `docker compose up --build` + PostgreSQL + Edge video smoke test, relocate `deploy_key` outside repo, and commit Phase 1A branch
 
-- [ ] **A2. Advanced AI & Edge Intelligence**
-  - [x] A2.1 Vehicle Attributes (MMC)
-      - [x] Edge: Simulate Make, Model, Color generation
-      - [x] Backend: Update Sighting model & API
-      - [x] Frontend: Display MMC and add filters
-  - [x] A2.2 Direction of Travel
-    - [x] Edge: Probabilistic direction generation
-    - [x] Backend/Frontend: Support for storing and displaying direction
-  - [ ] A2.3 Dwell Time Calculation
+---
 
-- [x] **A3. Dashboard & Analytics**
-  - [x] A3.1 Map Dashboard (Jableh)
-      - [x] Frontend: Install Leaflet & React-Leaflet
-      - [x] Frontend: Create MapDashboard page & CityMap component
-      - [x] Frontend: Implement Jableh entrance markers & alert visualization
-      - [x] Frontend: Add Heatmap Layer (leaflet.heat)
-      - [x] Frontend: Implement Vehicle Trajectory Lines
-        - [x] Numbered Sequence Markers for clearer path order
-      - [x] Frontend: Interactive Vehicle Filtering (Table <-> Map)
-  - [x] A3.2 Heatmaps (Sighting density) (Integrated into Map Dashboard)
-  - [x] A3.3 Convoy Analysis (Backend + Frontend Dashboard)
-  - [x] A3.4 Origin-Destination Tracking (OD Matrix Visualization)
-  - [ ] **A3.5 Target Routine Analysis ("Best Time to Intercept")**
-    *Inspiration: Motorola Vigilant "Best Point of Contact"*
-    - [ ] Backend: Aggregation endpoint to group sightings by Day-of-Week and Hour-of-Day.
-    - [ ] Frontend: "Pattern of Life" Heatmap component (X-axis: Hour, Y-axis: Day).
-    - [ ] Frontend: "Next Predicted Appearance" calculator based on historical maximization.
-  - [ ] **A3.6 Location Profiling ("Stakeout Mode")**
-    *Inspiration: Motorola Vigilant "Stakeout"*
-    - [ ] Frontend: Clickable Camera Markers on Map to open "Location Profile".
-    - [ ] Backend: Endpoint to fetch "Dwell Time Distribution" and "Peak Activity Hours" for a specific location.
-    - [ ] Frontend: "Frequent Visitors" list for a specific location (Top 10 recurring plates).
+### Phase 1B: Backend Hardening, User Auth (JWT/RBAC) & Real-Time Alerts
 
-## Codebase Improvements
-- [x] Phase 1: Configuration Management (Env Vars)
-- [x] Phase 2: Component Split (Refactor Monolithic Components)
-- [x] Phase 3: UX Polish (Skeleton Loaders)
-- [x] Phase 4: UI Overhaul (Modern Dark Theme, Glassmorphism, Premium UX)
+*Goal: Replace shared web API keys with self-hosted per-user JWT/RBAC authentication and upgrade operator alerting from polling to sub-2-second WebSockets.*
 
-- [ ] **A4. Operational Improvements**
-  - [x] A4.1 Fuzzy Search (Partial plate matching)
-  - [x] A4.2 Debounce Search Input (Performance)
-  - [x] A4.3 Global Error Handling (Axios Interceptors)
-  - [x] A4.4 UI Layout Refinement (Centered AppBar & Content)
+- [ ] **`PW-101`: Real-Time WebSocket Alerts** *(8 pts · Priority: High)*
+  - [ ] `PW-101-1` Create WebSocket endpoint `/ws/alerts` in FastAPI (3h · Backend)
+  - [ ] `PW-101-2` Implement connection manager for multi-client broadcasts (2h · Backend)
+  - [ ] `PW-101-3` Trigger WebSocket broadcast on hotlist match during sighting creation (2h · Backend)
+  - [ ] `PW-101-4` Define alert payload schema with severity levels (`critical`, `warning`, `info`) (1h · Backend)
+  - [ ] `PW-101-5` Write automated integration tests for WebSocket alerts (3h · Backend)
 
-### Phase 3: Real Edge Device Deployment (Pilot / Laptop)
-*Goal: Validate hardware and "Virtual Cable" connectivity using the Developer Laptop as the server.*
+- [ ] **`PW-102`: Complete Device Health & Lifecycle Monitoring** *(5 pts · Priority: High)*
+  - [x] `PW-102-2` Create CRUD endpoints `/api/v1/devices`, `/api/v1/devices/{id}` (Done in 1A)
+  - [x] `PW-102-3` Implement device heartbeat endpoint `/api/v1/devices/{id}/heartbeat` (Done in 1A)
+  - [ ] `PW-102-1` Extend `Device` model & Alembic migration with `status`, `config` JSON, and location metadata (`lat`, `lng`, `label`) (2h · Backend)
+  - [ ] `PW-102-4` Add device status enum: `online`, `offline`, `maintenance` (1h · Backend)
+  - [ ] `PW-102-5` Add background/periodic check marking devices `offline` when no heartbeat > 5 min (2h · Backend)
 
-- [ ] **E1. Edge Hardware Setup (Raspberry Pi)**
-  - [ ] E1.1 Flash **Raspberry Pi OS Lite (64-bit)**
-    - Use Raspberry Pi Imager
-    - *Advanced Options*: Set hostname (`plate-watch-edge-01`), Enable SSH, Set Username/Password, Configure WiFi
-  - [ ] E1.2 Initial Boot & Update
-    - SSH into device: `ssh user@plate-watch-edge-01.local`
-    - Update packages: `sudo apt update && sudo apt upgrade -y`
-  - [ ] E1.3 Install System Dependencies (OpenCV & PIP)
-    - Run: `sudo apt install -y python3-pip python3-venv libgl1 libglib2.0-0 libsm6 libxext6 libxrender-dev ffmpeg`
+- [ ] **`PW-103`: Enhanced Hotlist Management** *(5 pts · Priority: Medium)*
+  - [ ] `PW-103-1` Add `priority` and `expiry_date` columns to `Hotlist` model & Alembic migration (1h · Backend)
+  - [ ] `PW-103-2` Implement bulk import endpoint (CSV/JSON) with validation summary (3h · Backend)
+  - [ ] `PW-103-3` Add category and active/expired filtering to hotlist API (2h · Backend)
+  - [ ] `PW-103-4` Create expired hotlist cleanup task (2h · Backend)
 
-- [ ] **E2. Code Deployment**
-  - [ ] E2.1 Clone Repository
-    - Generate SSH Key: `ssh-keygen -t ed25519`
-    - Add key to GitHub (or use HTTPS token)
-    - Clone to `~/plate-watch`
-  - [ ] E2.2 Python Environment
-    - Create venv: `python3 -m venv venv`
-    - Activate: `source venv/bin/activate`
-    - Install deps: `pip install -r requirements.txt` (Note: On Pi, some builds take time)
-  - [ ] E2.3 Configure Camera
-    - Identify Camera Index: `ls /dev/video*`
-    - Update `device_config.yaml`: Set `cameraSource` to index (usually `0`)
-  - [ ] E2.4 Setup Auto-Start Service
-    - Create systemd file: `/etc/systemd/system/plate-watch.service`
-    - Configure to run `main.py` on boot with restart policy
+- [ ] **`PW-104`: Self-Hosted User Authentication (JWT/RBAC) & API Security** *(8 pts · Priority: Highest)*
+  - [x] `PW-104-2` SHA-256 hashed API key authentication & provisioning for edge devices (Done in 1A)
+  - [ ] `PW-104-1` Implement local `users` table (Alembic migration, Argon2/bcrypt password hashing) and self-hosted FastAPI JWT auth (`/api/v1/auth/login`, `/refresh`, `/me`) (4h · Backend)
+  - [ ] `PW-104-4` Implement role-based access control (`admin`, `operator`, `viewer`) across backend endpoints and web login/protected routes (3h · Backend/Frontend)
+  - [ ] `PW-104-3` Add per-IP / per-device rate limiting middleware (2h · Backend)
+  - [ ] `PW-104-5` Add structured request logging and security audit trail for hotlist/device mutations (2h · Backend)
 
-- [ ] **E3. Connectivity Pilot (Tailscale)**
-  - [ ] E3.1 Laptop Setup (Server)
-    - Install Tailscale App
-    - Log in and note "Tailscale IP" (e.g., `100.x.y.z`) or Machine Name
-  - [ ] E3.2 Edge Setup (Client)
-    - Install: `curl -fsSL https://tailscale.com/install.sh | sh`
-    - Start: `sudo tailscale up`
-    - Authenticate via link
-  - [ ] E3.3 Update Application Config
-    - Edit `edge_device/config/device_config.yaml`
-    - Set `apiEndpoint: "http://<LAPTOP_TAILSCALE_IP>:8000"`
-  - [ ] E3.4 Verify End-to-End
-    - Start Backend on Laptop: `docker-compose up`
-    - Start Edge App on Pi: `python main.py`
-    - Verify sighting appears on Laptop Dashboard
+- [ ] **`PW-301`: Real-Time Alert Panel (WebSockets & Notifications)** *(8 pts · Priority: High)*
+  - [x] `PW-301-2` Implement `AlertFeed` component with severity colors & animations (Done in 1A)
+  - [ ] `PW-301-1` Create reconnecting WebSocket client hook (`useAlertStream`) replacing 2s polling (2h · Frontend)
+  - [ ] `PW-301-3` Add configurable audio alert chime for critical alerts (2h · Frontend)
+  - [ ] `PW-301-4` Implement browser Notification API push alerts (2h · Frontend)
+  - [ ] `PW-301-5` Add alert acknowledgement state & operator audit action (2h · Frontend)
 
-### Phase 4: Local Server Migration (Production)
-*Goal: Move the backend from the Laptop to a dedicated 24/7 Local Server.*
-See [DEPLOYMENT_STRATEGY.md](file:///Users/maher/Desktop/Plate-Watch/DEPLOYMENT_STRATEGY.md) for details.
+- [ ] **`PW-302`: Complete Device Management Console** *(8 pts · Priority: High)*
+  - [x] `PW-302-1` Create `DevicesPage` with registration, one-time API key banner, active toggle, and delete confirmation (Done in 1A)
+  - [ ] `PW-302-2` Render dynamic device status markers on `CityMap` (green/yellow/red) from `/api/v1/devices` instead of static entrance list (3h · Frontend)
+  - [ ] `PW-302-3` Implement device detail drawer (last heartbeat, sighting count, sync status) (2h · Frontend)
+  - [ ] `PW-302-4` Add device configuration modal (location metadata, status, key rotation) (3h · Frontend)
+  - [ ] `PW-302-5` Add fleet health summary tile to `DashboardStats` (2h · Frontend)
 
-- [ ] **D1. Server Hardware Prep**
-  - [ ] D1.1 Provision Hardware/VM (Ubuntu Server)
-  - [ ] D1.2 Secure Docker Environment (Harden daemon, auto-restart policies)
-  - [ ] D1.3 Network Config (Static IPs, internal DNS)
-  - [ ] D1.4 Install **Tailscale** on Server (Advertise as new Backend)
+---
 
-- [ ] **D2. Production Orchestration**
-  - [ ] D2.1 Create `docker-compose.prod.yml`
-    - Restart policies: `always` or `unless-stopped`
-    - Volume mapping for persistent data (DB & Images)
-  - [ ] D2.2 Environment Security (Secure `.env.prod`)
+### Phase 1C: Edge Device Production, Syrian Plate ML Models & Raspberry Pi Pilot
 
-- [ ] **D3. Operations & Redundancy**
-  - [ ] D3.1 Migrate Edge Config to point to Server Tailscale IP
-  - [ ] D3.2 Implement Backup Strategy (pg_dump script)
+*Goal: Train and deploy custom Syrian license plate detection & OCR models, optimize inference for Raspberry Pi 4, and validate live hardware over Tailscale.*
 
-- [ ] **D4. Hybrid Uplink (Optional)**
-  - [ ] D4.1 Setup simple "Heartbeat" monitoring
+- [ ] **`PW-201`: Pluggable Multi-Region Plate Validator Architecture** *(8 pts · Priority: High)*
+  - [x] `PW-201-2` UK plate validator + generic configurable regex support (Done in 1A)
+  - [x] `PW-201-5` Config option (`plateFormat` / `plateRegex`) in `device_config.yaml` (Done in 1A)
+  - [ ] `PW-201-1` Refactor into pluggable validator registry (`edge_device/anpr_core/validators/`) supporting multiple active regions (3h · Edge)
+  - [ ] `PW-201-3` Implement **Syrian / MENA** plate validator (governorate codes, legacy & modern formats, Arabic-Indic `٠–٩` to Western `0–9` normalization) and **EU** validator (4h · Edge)
+  - [ ] `PW-201-4` *(Optional)* Add US state plate validator plugin (3h · Edge)
+  - [ ] `PW-201-6` Add comprehensive unit test matrix for UK, Syrian/MENA, EU, and Generic formats (3h · Edge)
 
-### Phase 5: Future Cloud Migration (Plan B)
-*These tasks are preserved for potential future migration to AWS-native infrastructure.*
+- [ ] **`PW-206`: Custom Syrian License Plate Detection & OCR Model Training** *(13 pts · Priority: Highest)*
+  - [ ] `PW-206-1` Collect, curate, and annotate Syrian license plate dataset (1,000–3,000+ plates across day, night, glare, motion blur, angles, and legacy/modern plate layouts via Roboflow/CVAT) with train/val/test splits (6h · ML/Edge)
+  - [ ] `PW-206-2` Build reproducible training pipeline (offline GPU / Colab scripts + dataset YAML) to fine-tune **YOLO11n plate detector** (`yolo11n-syria-plate.pt`) and evaluate `mAP@0.5` / precision / recall (4h · ML/Edge)
+  - [ ] `PW-206-3` Build and train/fine-tune **Syrian plate OCR model** (fine-tuned PaddleOCR recognition model or dedicated character recognizer handling Arabic-Indic `٠–٩` + Western `0–9` digits and governorate/plate-type prefixes) with numeral normalization into `anpr_core` (6h · ML/Edge)
+  - [ ] `PW-206-4` Create offline accuracy evaluation harness measuring end-to-end character error rate (CER) and exact-plate accuracy (<5% false positive target) on held-out Syrian street test clips (3h · ML/Edge)
+  - [ ] `PW-206-5` Export & quantize trained Syrian detector and OCR models to **ONNX / NCNN** (FP16/INT8) for low-latency Raspberry Pi 4 ARM64 inference (3h · ML/Edge)
+  - [ ] `PW-206-6` Version model artifacts outside Git (release/download script + SHA-256 checksums) and wire `yolo11n-syria-plate` selection into `device_config.yaml` (2h · Edge/DevOps)
 
-*Original Tasks:*
+- [ ] **`PW-202`: Optimize Edge Pipeline for Raspberry Pi 4 Deployment** *(13 pts · Priority: Highest)*
+  - [ ] `PW-202-1` Profile and optimize YOLO11 + Syrian OCR inference on ARM64 (input resolution, NCNN/ONNX runtime, threading) (4h · Edge)
+  - [ ] `PW-202-2` Tune adaptive frame skipping for thermal/CPU headroom (2h · Edge)
+  - [ ] `PW-202-3` Add bounded frame-capture buffer (drop stale frames instead of queuing lag) (2h · Edge)
+  - [ ] `PW-202-4` Create verified ARM64-compatible `requirements-pi.txt` (2h · DevOps)
+  - [ ] `PW-202-5` Test with Pi Camera Module v2 / RTSP IP camera integration (3h · Edge)
+  - [ ] `PW-202-6` Benchmark and verify target **10+ FPS @ 720p** on Raspberry Pi 4 (4h · Edge)
+  - [ ] `PW-202-7` Document Pi-specific hardware & installation steps (2h · Docs)
 
-- [ ] 1. Set up Cloud Backend project structure and AWS infrastructure  
- - [ ] 1.1 Initialize FastAPI project structure  
-   - Create FastAPI project with directory structure: app/, tests/, alembic/  
-   - Set up virtual environment and requirements.txt with FastAPI, SQLAlchemy, boto3, python-jose  
-   - Create app/main.py with basic FastAPI application  
-   - Set up pytest configuration for testing  
-   - *_Requirements: 7.1_*  
- - [ ] 1.2 Configure AWS RDS connection and Secrets Manager  
-   - Create app/core/config.py for settings management  
-   - Implement AWS Secrets Manager client to retrieve database credentials  
-   - Configure SQLAlchemy engine with RDS PostgreSQL connection string  
-   - Create database session dependency for FastAPI endpoints  
-   - Add connection pooling configuration  
-   - *_Requirements: 8.1, 8.2_*  
- - [ ] 1.3 Set up database migrations with Alembic  
-   - Initialize Alembic in project  
-   - Configure Alembic to use SQLAlchemy models  
-   - Create initial migration structure  
-   - Test migration up/down functionality  
-   - *_Requirements: 8.3_*  
- - [ ] 1.4 Create base models and schemas  
-   - Create app/models/base.py with SQLAlchemy Base class  
-   - Create app/schemas/base.py with common Pydantic base schemas  
-   - Set up app/core/aws.py for AWS service clients (Cognito, Secrets Manager)  
-   - *_Requirements: 7.1, 8.3_*
+- [ ] **`PW-203`: Complete Edge Offline Resilience** *(8 pts · Priority: High)*
+  - [x] `PW-203-1` Local SQLite queue (`pending_sightings.db`) for pending sightings (Done in 1A)
+  - [x] `PW-203-2` Background sync worker thread draining offline queue on reconnect (Done in 1A)
+  - [x] `PW-203-3` Exponential backoff retries for failed transmissions (Done in 1A)
+  - [ ] `PW-203-4` Add max queue size limit & oldest-first overflow protection + low-disk-space guard (2h · Edge)
+  - [ ] `PW-203-5` Report pending queue depth & sync status in device heartbeat payload (1h · Edge)
 
-- [ ] 2. Implement Cloud Backend database models and schemas  
- - [ ] 2.1 Create Sighting database model with proper schema  
-   - Define SQLAlchemy Sighting model with id, plateNumber, timestamp, locationId, createdAt fields  
-   - Create database indexes on plateNumber, timestamp, and locationId fields  
-   - Write Alembic migration for sightings table creation  
-   - *_Requirements: 8.4, 8.5, 9.3, 9.4, 9.5_*  
- - [ ] 2.2 Create Device database model  
-   - Define SQLAlchemy Device model for edge device registry with apiKeyId and apiKeyHash fields  
-   - Write Alembic migration for devices table creation  
-   - Note: User authentication handled by AWS Cognito (no User table needed)  
-   - *_Requirements: 7.3_*  
- - [ ] 2.3 Create Pydantic schemas for request/response validation  
-   - Define SightingCreate schema with plateNumber, timestamp, locationId validation  
-   - Define SightingResponse schema for API responses  
-   - Define DeviceCreate and DeviceResponse schemas  
-   - Note: User schemas not needed (AWS Cognito handles user management)  
-   - *_Requirements: 7.4, 5.1, 5.2, 5.3, 5.4_*
+- [ ] **`PW-204` & `PW-405`: Systemd Auto-Start & Edge Deployment Package** *(8 pts · Priority: Highest)*
+  - [x] `PW-204-1` Generic `plate-watch.service` systemd unit with `network-online.target` and auto-restart (Done in 1A)
+  - [ ] `PW-204-2` Add systemd `WatchdogSec` / health check integration and `logrotate` config (2h · Edge)
+  - [ ] `PW-405-1` / `PW-204-3` Create `deploy_edge.sh` one-click installer for Raspberry Pi (OS deps, venv, model download, systemd enable) (3h · DevOps)
+  - [ ] `PW-405-2` Pre-build / cache ARM64 Python wheels for fast offline Pi provisioning (2h · DevOps)
+  - [ ] `PW-405-3` / `PW-405-4` Create golden SD card image checklist & first-boot configuration guide (`PW-204-4`) (4h · DevOps/Docs)
+  - [ ] `PW-405-5` Validate deployment across 3 physical edge devices (3h · QA)
 
-- [ ] 3. Implement Cloud Backend authentication and security with AWS services  
- - [ ] 3.1 Implement AWS Cognito JWT token verification for users  
-   - Create app/core/security.py with Cognito JWT verification utilities  
-   - Install python-jose[cryptography] for JWT handling  
-   - Implement function to fetch Cognito JWKS (JSON Web Key Set)  
-   - Implement JWT token validation: verify signature, expiration, issuer, audience  
-   - Create FastAPI dependency get_current_user() that validates Cognito token  
-   - Extract user information from token claims (sub, email, cognito:username)  
-   - Handle token validation errors with appropriate HTTP responses  
-   - Note: User registration/login handled by AWS Cognito (no custom endpoints needed)  
-   - *_Requirements: 11.2, 11.3, 11.5, 11.7_*  
- - [ ] 3.2 Implement API key authentication for edge devices  
-   - Create FastAPI dependency get_api_key() that validates x-api-key header  
-   - Implement function to verify API key against devices table  
-   - Hash incoming API key and compare with stored hash  
-   - Return device information if valid, raise 401 if invalid  
-   - Add rate limiting check per device (optional)  
-   - Note: API key generation handled in device registration endpoint (Task 3.3)  
-   - *_Requirements: 7.3, 7.5_*  
- - [ ] 3.3 Create device registration endpoint  
-   - Create POST /api/v1/devices endpoint (admin-only or internal)  
-   - Accept locationId and device metadata in request  
-   - Generate API key using secrets.token_urlsafe()  
-   - Create API Gateway API key via boto3 (if using API Gateway key management)  
-   - Store device record with apiKeyId and hashed API key in devices table  
-   - Return API key to caller (only shown once)  
-   - *_Requirements: 7.3_*
+- [ ] **`E1`–`E3`: Physical Raspberry Pi Pilot (Tailscale "Virtual Cable")**
+  - [ ] `E1` Flash Raspberry Pi OS Lite (64-bit), enable SSH, install OpenCV/FFmpeg system libs
+  - [ ] `E2` Deploy `edge_device` via `deploy_edge.sh`, attach camera, enable `plate-watch.service`
+  - [ ] `E3` Connect Pi and local backend host via Tailscale (`PLATEWATCH_API_ENDPOINT`), verify end-to-end live detections and alerts
 
-- [ ] 4. Implement Cloud Backend ingestion API endpoints  
- - [ ] 4.1 Create POST /api/v1/sightings endpoint for device data ingestion  
-   - Implement endpoint with AWS API Gateway API key authentication  
-   - Add request payload validation using Pydantic schemas  
-   - Implement database insertion logic with proper field mapping to AWS RDS  
-   - Add error handling for validation failures (400) and auth failures (401)  
-   - Return 201 status with confirmation response on success  
-   - *_Requirements: 7.1, 7.4, 7.5, 7.6, 7.7, 9.1, 9.2, 9.7_*  
- - [ ]* 4.2 Add AWS CloudWatch logging and error tracking  
-   - Implement structured logging to CloudWatch Logs for all incoming requests  
-   - Log validation errors and database operations with appropriate log levels  
-   - Add correlation IDs for request tracing across AWS services  
-   - Configure CloudWatch log groups and retention policies  
-   - *_Requirements: 15.2, 15.4_*
+---
 
-- [ ] 5. Implement Cloud Backend query API endpoints  
- - [ ] 5.1 Create GET /api/v1/sightings endpoint with filtering  
-   - Implement endpoint with AWS Cognito JWT authentication  
-   - Add query parameters for plateNumber, locationId, and date range filtering  
-   - Implement database query with SQLAlchemy filters against AWS RDS  
-   - Add pagination support with page and limit parameters (max 100 per page)  
-   - Return JSON response with data array and pagination metadata  
-   - Handle empty results with 200 status and empty array  
-   - *_Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_*  
- - [ ] 5.2 Implement query result sorting by timestamp  
-   - Add sorting logic to return results in descending timestamp order (newest first)  
-   - Ensure timestamp preservation from edge device data  
-   - *_Requirements: 9.6, 12.4_*  
- - [ ]* 5.3 Add query performance optimization with AWS services  
-   - Implement database query optimization with proper RDS index usage  
-   - Add query result caching headers for API Gateway caching  
-   - Monitor and log slow queries to CloudWatch  
-   - Use RDS Performance Insights for query analysis  
-   - *_Requirements: 8.1_*
+### Phase 1D: Local Private Cloud Server Deployment
 
-- [ ] 6. Configure AWS Cognito for user authentication  
- - [ ] 6.1 Set up AWS Cognito User Pool via AWS Console or IaC  
-   - Create Cognito User Pool with email/password authentication  
-   - Configure password policy: minimum 8 characters, require uppercase, lowercase, numbers  
-   - Enable email verification for new users  
-   - Configure token expiration: access token 1 hour, refresh token 30 days  
-   - Set up email templates for verification and password reset  
-   - Note: No custom registration/login endpoints needed - Cognito handles this  
-   - *_Requirements: 11.2, 11.7_*  
- - [ ] 6.2 Configure AWS Cognito App Client for web application  
-   - Create Cognito App Client for web application  
-   - Configure OAuth 2.0 flows: authorization code grant with PKCE  
-   - Set up callback URLs for local development and production  
-   - Enable OAuth scopes: openid, email, profile  
-   - Disable client secret (for public web app)  
-   - Configure token validity periods  
-   - *_Requirements: 11.2, 11.5_*  
- - [ ] 6.3 Document Cognito configuration for backend integration  
-   - Record Cognito User Pool ID and region  
-   - Record App Client ID  
-   - Document JWT token structure and claims  
-   - Create configuration file or environment variables for backend  
-   - *_Requirements: 11.1, 11.5_*  
- - [ ]* 6.4 Configure OAuth 2.0 identity providers in Cognito  
-   - Add social identity providers (Google, Facebook, etc.) to Cognito User Pool  
-   - Configure provider credentials and scopes  
-   - Set up attribute mapping from providers to Cognito  
-   - Test social login flow  
-   - *_Requirements: 11.3_*
+*Goal: Migrate the backend from a developer laptop to a dedicated 24/7 Local Private Cloud server (e.g., Intel NUC / Ubuntu Server) supporting 10–20 cameras with zero cloud fees. See [DEPLOYMENT_STRATEGY.md](../DEPLOYMENT_STRATEGY.md).*
 
-- [ ] 7. Set up Edge Device project structure and configuration  
- - [ ] 7.1 Initialize Edge Device Python project  
-   - Create project directory structure: edge_device/  
-   - Create subdirectories: config/, models/, core/, storage/, transmission/, utils/  
-   - Set up virtual environment and requirements.txt  
-   - Install dependencies: opencv-python, ultralytics, easyocr, requests, pyyaml  
-   - Create __init__.py files for each module  
-   - *_Requirements: 1.1_*  
- - [ ] 7.2 Implement configuration management  
-   - Create config/device_config.yaml template with fields:  
-     - locationId (string)  
-     - apiEndpoint (URL)  
-     - apiKey (string, encrypted or from env)  
-     - cameraSource (int or string)  
-     - storageDirectory (path)  
-     - logDirectory (path)  
-   - Create utils/config_loader.py to load and parse YAML configuration  
-   - Implement configuration validation:  
-     - Validate locationId matches pattern: ^[A-Za-z0-9_-]+$  
-     - Validate apiEndpoint is valid HTTPS URL  
-     - Validate apiKey is non-empty  
-     - Validate directories exist or can be created  
-   - Raise ConfigurationError if validation fails  
-   - *_Requirements: 1.1, 1.3, 1.4, 1.5_*  
- - [ ] 7.3 Set up logging configuration  
-   - Create utils/logger.py with logging configuration  
-   - Configure file handler with rotation (max 10MB, keep 5 backups)  
-   - Configure console handler for development  
-   - Set log format: timestamp, level, module, message  
-   - Create separate log files for errors and general logs  
-   - *_Requirements: 15.1_*  
- - [ ] 7.4 Create main entry point  
-   - Create main.py as application entry point  
-   - Load configuration and validate  
-   - Initialize logging  
-   - Handle startup errors gracefully  
-   - Implement signal handlers for graceful shutdown (SIGTERM, SIGINT)  
-   - *_Requirements: 1.5, 15.1_*
+- [ ] **`PW-401` (`D1`–`D3`): Production Docker & Reverse Proxy Stack** *(8 pts · Priority: Highest)*
+  - [x] `PW-401-6` Optimized, code-split Vite production web bundle (Done in 1A)
+  - [ ] `PW-401-1` Create `docker-compose.prod.yml` with `restart: unless-stopped`, production multi-stage backend `Dockerfile`, and static web container (2h · DevOps)
+  - [ ] `PW-401-2` Add health checks for `db`, `backend`, `web`, and `nginx` containers (2h · DevOps)
+  - [ ] `PW-401-3` Upgrade database image to **PostgreSQL 16** with production connection pooling & memory tuning (`AUTO_CREATE_TABLES=false`, Alembic migrations on deploy; document TimescaleDB hypertable migration trigger at > ~10M sightings) (2h · DevOps)
+  - [ ] `PW-401-4` Configure Nginx reverse proxy with TLS/HTTPS termination and WebSocket upgrade headers for `/ws/alerts` (3h · DevOps)
+  - [ ] `PW-401-5` Create hardened `.env.prod.example` template & Ubuntu server hardening checklist (`D1`/`D2`) (1h · DevOps)
 
-- [ ] 8. Implement Edge Device AI models and computer vision pipeline  
- - [ ] 8.1 Implement vehicle detection with YOLOv8  
-   - Create VehicleDetector class wrapping YOLOv8 model  
-   - Load pre-trained YOLOv8 model for vehicle detection  
-   - Implement detect() method to return vehicle bounding boxes from frame  
-   - Add confidence threshold filtering  
-   - *_Requirements: 2.2_*  
- - [ ] 8.2 Implement object tracking with SORT/DeepSORT  
-   - Create ObjectTracker class for vehicle tracking  
-   - Implement update() method to assign and maintain tracker IDs  
-   - Handle tracker lifecycle (creation, update, removal)  
-   - Return tracked objects with tracker_id and bounding box  
-   - *_Requirements: 2.3, 3.1, 3.4_*  
- - [ ] 8.3 Implement ANPR with EasyOCR or PaddleOCR  
-   - Create PlateReader class wrapping OCR model  
-   - Load pre-trained ANPR model  
-   - Implement read() method to extract plate text from vehicle bounding box  
-   - Return plate text and confidence score  
-   - *_Requirements: 2.4_*
+- [ ] **`PW-402` (`D3.2`): Automated Database Backup & Recovery** *(5 pts · Priority: High)*
+  - [ ] `PW-402-1` Create `pg_dump` compressed backup script (`scripts/backup_db.sh`) (2h · DevOps)
+  - [ ] `PW-402-2` Configure cron/systemd timer for nightly backups to external drive / NAS (1h · DevOps)
+  - [ ] `PW-402-3` Implement 30-day rolling backup rotation (2h · DevOps)
+  - [ ] `PW-402-4` / `PW-402-5` Document restore procedure and verify full backup/restore cycle (4h · DevOps/Docs)
 
-- [ ] 9. Implement Edge Device video processing and sighting detection  
- - [ ] 9.1 Create VideoProcessor main processing loop  
-   - Initialize camera capture with OpenCV  
-   - Implement continuous frame capture at 10+ FPS  
-   - Integrate vehicle detection, tracking, and ANPR in processing pipeline  
-   - Add frame processing error handling and recovery  
-   - *_Requirements: 2.1, 2.5_*  
- - [ ] 9.2 Implement SightingManager for de-duplication  
-   - Create SightingManager class to track processed tracker IDs  
-   - Implement is_processed() method to check if tracker has been processed  
-   - Implement mark_processed() method to mark tracker as processed  
-   - Implement remove_tracker() method to clean up when vehicle exits frame  
-   - *_Requirements: 3.2, 3.3, 3.4, 3.5_*  
- - [ ] 9.3 Implement sighting event triggering logic  
-   - Detect when ANPR successfully reads plate for new tracker ID  
-   - Trigger sighting event only once per tracker lifecycle  
-   - Record timestamp with millisecond precision  
-   - Skip event if ANPR fails before vehicle exits  
-   - *_Requirements: 4.1, 4.2, 4.4, 4.5_*
+- [ ] **`PW-403`: Secure Remote Access via Tailscale** *(3 pts · Priority: Medium)*
+  - [ ] `PW-403-1` Document Tailscale server installation & ACL rules (1h · Docs)
+  - [ ] `PW-403-2` Join edge devices and operator clients to Tailnet (2h · DevOps)
+  - [ ] `PW-403-3` Configure edge `PLATEWATCH_API_ENDPOINT` for Server Tailscale IP / MagicDNS (1h · DevOps)
+  - [ ] `PW-403-4` Verify remote dashboard access and edge ingestion from external network (1h · QA)
 
-- [ ] 10. Implement Edge Device local image storage  
- - [ ] 10.1 Create ImageStorage class for saving vehicle images  
-   - Implement save_image() method to save frame to local filesystem  
-   - Select frame with highest ANPR confidence score for storage  
-   - Generate filename using strict format: [YYYYMMDDHHMMSS]_[plateNumber].jpg  
-   - Save images in JPEG format with configurable quality  
-   - Create designated storage directory with proper permissions  
-   - *_Requirements: 6.1, 6.2, 6.3, 6.5, 6.6_*  
- - [ ] 10.2 Implement storage cleanup manager  
-   - Create CleanupManager class for retention policy  
-   - Implement automatic deletion of images older than 7 days  
-   - Run cleanup process periodically (e.g., daily)  
-   - Add disk space monitoring and warnings  
-   - *_Requirements: 6.4, 6.7_*
+- [ ] **`PW-404` (`D4`): Monitoring, Structured Logging & Metrics** *(8 pts · Priority: High)*
+  - [ ] `PW-404-1` Configure structured JSON logging with request correlation IDs in FastAPI (2h · Backend)
+  - [ ] `PW-404-2` Configure Docker `json-file` log rotation (`max-size`, `max-file`) in `docker-compose.prod.yml` (1h · DevOps)
+  - [ ] `PW-404-3` Expose `/metrics` Prometheus endpoint (request latency, ingestion rate, hotlist matches, active WS clients) (3h · Backend)
+  - [ ] `PW-404-4` *(Optional)* Add Grafana dashboard container for server & camera fleet health (4h · DevOps)
+  - [ ] `PW-404-5` Document troubleshooting & log analysis runbook (2h · Docs)
 
-- [ ] 11. Implement Edge Device cloud data transmission to AWS  
- - [ ] 11.1 Create CloudClient for AWS API Gateway communication  
-   - Implement HTTP client using requests library  
-   - Configure HTTPS endpoint for AWS API Gateway  
-   - Set authentication headers with x-api-key for API Gateway  
-   - Create send_sighting() method to POST JSON payload  
-   - Format payload with plateNumber, timestamp (ISO 8601), and locationId fields  
-   - Ensure no video streams, images, or confidence scores in payload  
-   - *_Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6_*  
- - [ ] 11.2 Implement retry logic with exponential backoff  
-   - Add retry handler for failed API Gateway requests  
-   - Implement exponential backoff (1s, 2s, 4s) for up to 3 retries  
-   - Log transmission failures and retry attempts  
-   - Handle different error responses (4xx, 5xx) from API Gateway  
-   - *_Requirements: 5.7, 15.1, 15.3_*
+---
 
-- [ ] 12. Integrate Edge Device components and implement event handler  
- - Wire together VideoProcessor, SightingManager, ImageStorage, and CloudClient  
- - Implement EventHandler to coordinate sighting event actions  
- - On sighting event trigger:  
-   - Save image to local storage  
-   - Construct and send JSON payload to cloud  
-   - Mark tracker as processed  
- - Add error handling for component failures  
- - Implement graceful shutdown and cleanup  
- - *_Requirements: 4.3, 15.1, 15.3_*
+## Phase 2: Advanced Intelligence & Pro Analytics
 
-- [ ] 13. Set up Web Application project structure with AWS Amplify  
- - [ ] 13.1 Initialize React + TypeScript project  
-   - Create new Vite project with React and TypeScript template  
-   - Set up project directory structure: src/components/, pages/, services/, hooks/, types/, utils/  
-   - Configure ESLint and Prettier for code quality  
-   - Set up .env files for environment variables (.env.local, .env.production)  
-   - *_Requirements: 11.1_*  
- - [ ] 13.2 Install and configure dependencies  
-   - Install React Router v6 for routing  
-   - Install UI library: Material-UI (MUI) or Tailwind CSS  
-   - Install AWS Amplify: @aws-amplify/auth, @aws-amplify/core  
-   - Install Axios for API communication  
-   - Install React Query (@tanstack/react-query) for server state management  
-   - Install date-fns or dayjs for date formatting  
-   - *_Requirements: 11.1_*  
- - [ ] 13.3 Configure AWS Amplify for Cognito  
-   - Create src/config/amplify.ts with Amplify configuration  
-   - Configure Auth module with Cognito User Pool ID, App Client ID, region  
-   - Set up OAuth configuration with redirect URIs  
-   - Initialize Amplify in src/main.tsx  
-   - *_Requirements: 11.1, 11.2_*  
- - [ ] 13.4 Set up Axios with authentication interceptors  
-   - Create src/services/api.ts with Axios instance  
-   - Configure base URL for API Gateway endpoint  
-   - Add request interceptor to attach Cognito JWT token to Authorization header  
-   - Add response interceptor to handle 401 errors and token refresh  
-   - *_Requirements: 11.5, 11.6_*  
- - [ ] 13.5 Configure routing structure  
-   - Create src/App.tsx with React Router setup  
-   - Define routes: /, /login, /register, /dashboard, /search  
-   - Set up route structure with public and protected routes  
-   - *_Requirements: 11.1, 11.4_*
+*Goal: Transition Plate-Watch from real-time monitoring to predictive intelligence, visual evidence archival, and iterative model improvement. Detailed specs in [ADVANCED_ANALYTICS_SPEC.md](./ADVANCED_ANALYTICS_SPEC.md).*
 
-- [ ] 14. Implement Web Application authentication with AWS Cognito  
- - [ ] 14.1 Create AWS Cognito authentication service and hooks  
-   - Implement authService using AWS Amplify Auth module  
-   - Use Amplify Auth.signIn(), Auth.signUp(), and Auth.signOut() methods  
-   - Create useAuth hook for Cognito authentication state management  
-   - Implement automatic Cognito token refresh with Amplify  
-   - Configure Axios interceptors to add Cognito JWT tokens to API requests  
-   - *_Requirements: 11.2, 11.5, 11.6_*  
- - [ ] 14.2 Create LoginForm component with Cognito integration  
-   - Build login form with email and password inputs  
-   - Add form validation  
-   - Implement login submission using Amplify Auth.signIn()  
-   - Display Cognito authentication errors to user  
-   - Redirect to dashboard on successful Cognito authentication  
-   - *_Requirements: 11.2, 11.5, 15.5_*  
- - [ ] 14.3 Create ProtectedRoute component with Cognito session check  
-   - Implement route protection using Amplify Auth.currentAuthenticatedUser()  
-   - Redirect unauthenticated users to login page  
-   - Preserve intended destination for post-login redirect  
-   - *_Requirements: 11.4_*  
- - [ ]* 14.4 Create RegisterForm component with Cognito sign-up  
-   - Build registration form with email, password, and name inputs  
-   - Add password strength validation matching Cognito policy  
-   - Implement registration using Amplify Auth.signUp()  
-   - Handle email verification flow with Cognito  
-   - Redirect to login after successful Cognito registration  
-   - *_Requirements: 11.7_*
+- [ ] **`A3.5`: Target Routine Analysis ("Best Time to Intercept")**
+  - [ ] Backend: `GET /api/v1/analytics/routine` grouping sightings for a plate by Day-of-Week × Hour-of-Day with recency weighting (`1.0` < 7d, `0.5` < 30d, `0.1` older) and Top-3 predicted reappearance slots
+  - [ ] Frontend: "Pattern of Life" 7×24 Heatmap component + "Next Predicted Appearance" panel in `AnalyticsDashboard`
 
-- [ ] 15. Implement Web Application plate search feature  
- - [ ] 15.1 Create sightings service and hooks  
-   - Implement sightingsService with searchByPlate() method  
-   - Create useSightings hook with React Query  
-   - Add automatic caching and background refetching  
-   - Handle loading and error states  
-   - *_Requirements: 12.2_*  
- - [ ] 15.2 Create PlateSearchInput component  
-   - Build search input field for plate number entry  
-   - Add input validation and formatting  
-   - Implement search submission on enter key or button click  
-   - Display search button with loading state  
-   - *_Requirements: 12.1, 12.2_*  
- - [ ] 15.3 Create SightingsList component  
-   - Display sighting records in chronological list  
-   - Sort results by timestamp descending (newest first)  
-   - Show timestamp and locationId for each sighting  
-   - Display plateNumber being searched at top  
-   - Handle empty results with "No sightings found" message  
-   - *_Requirements: 12.3, 12.4, 12.5, 12.6, 12.7_*  
- - [ ] 15.4 Create PlateSearchPage  
-   - Integrate PlateSearchInput and SightingsList components  
-   - Implement search flow from input to results display  
-   - Add loading spinner during API requests  
-   - Display error messages for failed requests  
-   - *_Requirements: 12.1, 12.2, 12.3, 15.5_*
+- [ ] **`A3.6`: Location Profiling ("Stakeout Mode")**
+  - [ ] Backend: `GET /api/v1/analytics/location/{location_id}/profile` returning Dwell Time distribution (`<5m`, `5-30m`, `>30m`), Peak Activity hours (flagging >200% anomaly spikes), and Top-10 Frequent Visitors (with optional `exclude_residents` filter)
+  - [ ] Frontend: Clickable camera markers on `CityMap` opening a Location Profile drawer with Dwell Time histogram, Peak Activity chart, and Frequent Visitors table
 
-- [ ] 16. Implement Web Application data display and pagination  
- - [ ] 16.1 Create SightingCard component  
-   - Display individual sighting with formatted timestamp  
-   - Show locationId and plateNumber  
-   - Format timestamp in human-readable format (date and time)  
-   - Apply consistent styling  
-   - *_Requirements: 13.2, 13.3_*  
- - [ ] 16.2 Implement pagination controls  
-   - Create Pagination component with page navigation  
-   - Handle page changes and update API queries  
-   - Display current page and total pages  
-   - Disable navigation buttons at boundaries  
-   - Update results without full page reload  
-   - *_Requirements: 13.4, 13.5_*
+- [ ] **`PW-205` & `PW-304-3`: Server-Side Vehicle Image Archival & Active-Learning Retraining** *(5 pts · Priority: Medium)*
+  - [x] `PW-205-1` / `PW-205-2` Local representative JPEG capture & 7-day rolling retention on edge (`ImageStorageManager`, Done in 1A)
+  - [ ] `PW-205-4` Create authenticated backend image upload & retrieval endpoints backed by Local Server RAID storage (3h · Backend)
+  - [ ] `PW-205-3` / `PW-205-5` Add optional `image_url` / upload toggle to edge `CloudClient` and configurable 30-day server-side rolling cleanup (3h · Edge/Backend)
+  - [ ] `PW-304-3` Add Sighting Detail Modal in `web_app` displaying cropped vehicle image and metadata (2h · Frontend)
+  - [ ] `PW-206-7` **Syrian Plate Active-Learning Loop**: Add "Flag Misread / Correct Plate" action in Sighting Detail Modal to export verified crops into a retraining dataset for v2 Syrian YOLO11/OCR weights (4h · Full-Stack/ML)
 
-- [ ] 17. Implement Web Application advanced filtering  
- - [ ] 17.1 Create LocationFilter component  
-   - Build dropdown or input for locationId filtering  
-   - Integrate with sightings query  
-   - Update results when filter changes  
-   - *_Requirements: 14.1, 14.2_*  
- - [ ] 17.2 Create DateRangeFilter component  
-   - Build date range picker for timestamp filtering  
-   - Add start date and end date inputs  
-   - Integrate with sightings query  
-   - Validate date range (start before end)  
-   - *_Requirements: 14.1, 14.2_*  
- - [ ] 17.3 Create FilterPanel component  
-   - Integrate LocationFilter and DateRangeFilter  
-   - Add clear/reset button to remove all filters  
-   - Display active filters  
-   - Show all recent sightings when filters cleared  
-   - *_Requirements: 14.1, 14.3, 14.5_*  
- - [ ] 17.4 Implement partial plate number matching  
-   - Update search logic to support partial matches  
-   - Add wildcard or fuzzy matching for incomplete plates  
-   - Display indication when using partial match  
-   - *_Requirements: 14.4_*
+- [ ] **`A2` & `PW-304-4`: Real Edge Vehicle Intelligence & Time-Series Charts**
+  - [ ] `A2.1` / `A2.2` Replace simulated Make/Model/Color (MMC) and hardcoded `"Exiting"` direction in `RealVideoProcessor` with real classifier & trajectory vector direction inference
+  - [ ] `A2.3` Dwell Time calculation across entry/exit camera pairs
+  - [ ] `PW-304-4` Add Sightings-per-Hour time-series chart to `AnalyticsDashboard` (3h · Frontend)
+  - [ ] `A1.5` External alert notifications (Email / SMTP, Webhook, or SMS gateway on critical hotlist matches)
 
-- [ ] 18. Implement error handling and user feedback across Web Application  
- - Create ErrorMessage component for displaying API errors  
- - Create LoadingSpinner component for loading states  
- - Implement error boundaries for component error catching  
- - Add user-friendly error messages for common failures  
- - Implement toast notifications for success/error feedback  
- - *_Requirements: 15.5_*
+---
 
-- [ ] 19. Deploy and configure Cloud Backend on AWS  
- - [ ] 19.1 Set up AWS networking infrastructure  
-   - Create VPC with public and private subnets across 2 availability zones  
-   - Create Internet Gateway and NAT Gateway for outbound connectivity  
-   - Configure route tables for public and private subnets  
-   - Create security group for RDS (allow PostgreSQL port 5432 from ECS)  
-   - Create security group for ECS (allow HTTP/HTTPS from ALB)  
-   - Create security group for ALB (allow HTTP/HTTPS from internet)  
-   - *_Requirements: 8.1_*  
- - [ ] 19.2 Provision AWS RDS PostgreSQL database  
-   - Create RDS PostgreSQL 14+ instance with Multi-AZ deployment  
-   - Configure instance class (e.g., db.t3.medium for production)  
-   - Set up automated backups with 7-day retention  
-   - Enable encryption at rest  
-   - Create database credentials and store in AWS Secrets Manager  
-   - Configure parameter group for optimal performance  
-   - Enable Performance Insights  
-   - *_Requirements: 8.1, 8.2_*  
- - [ ] 19.3 Create and push Docker image to ECR  
-   - Create Dockerfile for FastAPI application with multi-stage build  
-   - Create .dockerignore file  
-   - Create Amazon ECR repository  
-   - Build Docker image locally  
-   - Authenticate Docker to ECR  
-   - Tag and push image to ECR  
-   - *_Requirements: 7.1_*  
- - [ ] 19.4 Deploy FastAPI to AWS ECS Fargate  
-   - Create ECS cluster  
-   - Create ECS task definition with container configuration  
-   - Configure task role with permissions for Secrets Manager and CloudWatch  
-   - Set environment variables and secrets from Secrets Manager  
-   - Create Application Load Balancer with target group  
-   - Create ECS service with desired count and auto-scaling policies  
-   - Configure health checks for ALB target group  
-   - Run Alembic migrations against RDS database (one-time task)  
-   - *_Requirements: 7.1_*  
- - [ ] 19.5 Configure AWS API Gateway  
-   - Create REST API in API Gateway  
-   - Create VPC Link to connect API Gateway to ALB (private integration)  
-   - Configure API Gateway resources and methods (POST /sightings, GET /sightings)  
-   - Set up API Gateway API keys and usage plans for device authentication  
-   - Configure Cognito authorizer for user endpoints (GET /sightings)  
-   - Enable rate limiting: 100 requests per minute per API key  
-   - Configure throttling: burst 200, rate 100  
-   - Configure CORS settings (allow origins, headers, methods)  
-   - Deploy API to production stage  
-   - Set up custom domain name with Route 53 and ACM certificate  
-   - *_Requirements: 7.3, 7.5_*  
- - [ ] 19.6 Set up AWS CloudWatch monitoring and alarms  
-   - Configure CloudWatch log groups for ECS tasks with 30-day retention  
-   - Enable ECS container insights  
-   - Create CloudWatch alarms for:  
-     - ECS CPU utilization > 80%  
-     - ECS memory utilization > 80%  
-     - RDS CPU utilization > 80%  
-     - RDS free storage space < 10GB  
-     - API Gateway 5xx errors > 10 per minute  
-     - API Gateway latency > 2 seconds  
-   - Set up SNS topic for alarm notifications  
-   - Create CloudWatch dashboard with key metrics  
-   - Enable RDS Enhanced Monitoring  
-   - *_Requirements: 15.2, 15.4_*
+## Future / Optional: Hybrid & AWS Cloud Migration (Plan B)
 
-- [ ] 20. Deploy Web Application to AWS  
- - [ ] 20.1 Build and deploy to AWS S3 + CloudFront  
-   - Build production bundle with Vite  
-   - Configure environment variables for API Gateway endpoint and Cognito User Pool  
-   - Create S3 bucket for static website hosting  
-   - Enable S3 bucket versioning for rollback capability  
-   - Upload build artifacts to S3  
-   - *_Requirements: 11.1_*  
- - [ ] 20.2 Configure AWS CloudFront CDN  
-   - Create CloudFront distribution pointing to S3 bucket  
-   - Configure custom domain name with Route 53  
-   - Set up ACM SSL/TLS certificate for HTTPS  
-   - Configure CloudFront caching policies  
-   - Enable AWS WAF for DDoS protection  
-   - Set up CloudFront error pages  
-   - *_Requirements: 11.1_*  
- - [ ]* 20.3 Set up CI/CD with AWS Amplify Hosting or CodePipeline  
-   - Configure AWS Amplify Hosting for automated deployments  
-   - Or set up CodePipeline with CodeBuild for S3 deployment  
-   - Connect to GitHub repository  
-   - Configure build settings and environment variables  
-   - Enable automatic deployments on git push
+*These tracks are intentionally deferred while the Local Private Cloud (Phase 1) meets 10–20 camera scale at zero recurring cloud cost. Adopt only when multi-site federation, >50 cameras, or external compliance mandates cloud infrastructure.*
 
-- [ ] 21. Configure and deploy Edge Device with AWS integration  
- - Package Edge Device application for Raspberry Pi  
- - Create systemd service configuration  
- - Set up auto-start on boot  
- - Configure device-specific settings (locationId, AWS API Gateway endpoint, API key)  
- - Store AWS API Gateway API key in encrypted configuration file  
- - Test end-to-end flow from camera to AWS API Gateway to RDS  
- - Implement automatic restart on crash  
- - Set up log rotation  
- - *_Requirements: 1.1, 1.2, 5.5, 15.1_*
+### Option A: Hybrid Control Plane
+- [ ] Keep heavy video/image storage and primary DB on Local Private Cloud servers per site
+- [ ] Deploy a lightweight cloud control plane (auth, global hotlist sync, cross-site alert dispatcher, external SMS/Email)
+- [ ] Sync hotlists downward and critical alerts / device heartbeats upward over TLS/Tailscale
 
-- []* 22. Create system documentation  
- - Write deployment guide for each component  
- - Create API documentation with example requests  
- - Write user guide for Web Application  
- - Document Edge Device setup and configuration  
- - Create troubleshooting guide
+### Option B: Full AWS Cloud Migration *(Distilled Plan B)*
+- [ ] **Cloud Networking & Database**: Provision AWS VPC (public/private subnets across 2 AZs), Security Groups, AWS RDS PostgreSQL 16 Multi-AZ (automated backups, encryption at rest, Performance Insights), and AWS Secrets Manager
+- [ ] **Backend Compute & Gateway**: Build multi-stage backend image to Amazon ECR, deploy on AWS ECS Fargate behind ALB, configure AWS API Gateway (VPC Link, usage plans/throttling), and migrate observability to AWS CloudWatch & X-Ray
+- [ ] **Managed Identity (Optional replacement for Local JWT)**: Provision AWS Cognito User Pool & PKCE App Client, integrate Cognito JWKS validation in FastAPI and AWS Amplify Auth in `web_app`
+- [ ] **Web Hosting & Edge Media**: Host Vite production build on Amazon S3 + CloudFront + ACM + AWS WAF; optionally offload archival vehicle images to S3 with lifecycle rules to Glacier
+- [ ] **Edge IoT Fleet Management**: Optionally adopt AWS IoT Core (MQTT ingestion, shadow config, OTA updates) and Amazon SNS/SES for cloud-native alerting
 
+---
 
-## Future Features (Backlog)
-- [ ] **F1. Dwell Time Analysis**
-  - Calculate time difference between first and last sighting to identify "pass-through" vs "destination" traffic.
-- [ ] **F2. Frequency Analysis**
-  - Identify residents vs visitors based on sighting frequency over time.
+## Verification, Risk Mitigation & Success Criteria
+
+### Automated Testing Baseline
+- **Unified Runner**: `./run_tests.sh` (`backend` `pytest`, `edge_device` `unittest`, `web_app` `node --test` + `eslint` + `tsc --noEmit` + `vite build`)
+- **CI**: `.github/workflows/ci.yml` runs all three suites plus Alembic migration verification on every push/PR
+
+### Risk Mitigation
+
+| Risk | Impact | Mitigation |
+| :--- | :--- | :--- |
+| Syrian plate OCR accuracy (Arabic-Indic digits, lighting, blur, legacy vs. modern layouts) | High | Dedicated `PW-206` curated dataset + fine-tuned YOLO11n/OCR + positional consensus + Phase 2 active-learning misread loop |
+| Raspberry Pi 4 thermal/FPS bottleneck | High | ONNX/NCNN quantization (`PW-206-5`), adaptive frame skip (`PW-202`), fallback to Raspberry Pi 5 / Jetson Orin Nano |
+| Edge network outage / power loss | High | Local SQLite store-and-forward queue (`pending_sightings.db`) + 7-day local JPEG retention + systemd watchdog |
+| WebSocket broadcast scaling | Medium | Connection limits per user; add local Redis pub/sub container if running multiple Uvicorn workers |
+| Local server disk failure | High | RAID 1 storage + automated nightly `pg_dump` backups to external NAS/off-site storage (`PW-402`) |
+
+### Phase 1 Production Prototype Success Criteria
+- [ ] 3+ edge devices deployed on Raspberry Pi and reporting to Local Private Cloud server
+- [ ] Custom Syrian plate detector + OCR achieves <5% false positive rate on local street footage
+- [ ] Real-time WebSocket hotlist alerts delivered to operators within 2 seconds
+- [ ] Self-hosted JWT/RBAC login enforced for all web operator sessions; SHA-256 keys enforced for all edge devices
+- [ ] 95%+ uptime over a 7-day continuous run with verified offline queue recovery
+- [ ] Automated nightly `pg_dump` backups and full restore verified

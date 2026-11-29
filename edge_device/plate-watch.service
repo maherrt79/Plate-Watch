@@ -1,11 +1,13 @@
 [Unit]
 Description=Plate Watch Edge Service
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-User=maherrt
-WorkingDirectory=/home/maherrt/plate-watch
-ExecStart=/home/maherrt/plate-watch/venv/bin/python main.py
+# Adjust User, WorkingDirectory, and ExecStart for your target edge host
+User=platewatch
+WorkingDirectory=/opt/plate-watch/edge_device
+ExecStart=/opt/plate-watch/edge_device/venv/bin/python main.py
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1

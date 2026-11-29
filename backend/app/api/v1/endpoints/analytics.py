@@ -1,109 +1,124 @@
+from collections import defaultdict
+from datetime import datetime, timedelta
 from typing import Any, List, Optional
-from datetime import timedelta
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.api import deps
 
 router = APIRouter()
 
-@router.get("/convoy")
+
+@router.get("/convoy", response_model=List[schemas.ConvoyGroup])
 def get_convoy_analysis(
     db: Session = Depends(deps.get_db),
-    plate_number: str = Query(..., description="Target plate number to analyze"),
-    time_window_seconds: int = Query(5, description="Time window in seconds to consider as a convoy"),
+    _: str = Depends(deps.verify_api_key),
+    plate_number: str = Query(..., min_length=1, description="Target plate number to analyze"),
+    time_window_seconds: int = Query(
+        5, ge=1, le=300, description="Time window in seconds to consider as a convoy"
+    ),
+    start_date: Optional[datetime] = Query(None, description="Start date (ISO 8601)"),
+    end_date: Optional[datetime] = Query(None, description="End date (ISO 8601)"),
+    limit: int = Query(50, ge=1, le=200),
 ) -> Any:
     """
     Analyze sightings to find potential convoys for a specific plate.
     Returns a list of 'convoy groups' where the target plate was seen with other vehicles.
     """
-    # 1. Find all sightings of the target plate
-    target_sightings = db.query(models.Sighting).filter(
-        models.Sighting.plate_number == plate_number
-    ).order_by(models.Sighting.timestamp.desc()).all()
+    normalized_plate = plate_number.strip().upper()
 
-    results = []
-
-    for sighting in target_sightings:
-        # 2. For each sighting, find other vehicles at the same location within the time window
-        window = timedelta(seconds=time_window_seconds)
-        start_time = sighting.timestamp - window
-        end_time = sighting.timestamp + window
-
-        followers = db.query(models.Sighting).filter(
-            models.Sighting.location_id == sighting.location_id,
-            models.Sighting.timestamp >= start_time,
-            models.Sighting.timestamp <= end_time,
-            models.Sighting.plate_number != plate_number # Exclude self
-        ).all()
-
-        if followers:
-            results.append({
-                "leader_sighting": sighting,
-                "followers": followers
-            })
-
-    return results
-
-@router.get("/od-matrix")
-def get_od_matrix(
-    db: Session = Depends(deps.get_db),
-    start_date: Optional[str] = Query(None, description="Start date (ISO 8601)"),
-    end_date: Optional[str] = Query(None, description="End date (ISO 8601)"),
-) -> Any:
-    """
-    Calculate Origin-Destination Matrix.
-    Returns a list of {origin, destination, count} objects.
-    """
-    # 1. Fetch all sightings within range (or last 24h if not specified)
-    query = db.query(models.Sighting).order_by(models.Sighting.plate_number, models.Sighting.timestamp)
-    
+    target_query = db.query(models.Sighting).filter(
+        func.upper(models.Sighting.plate_number) == normalized_plate
+    )
     if start_date:
-        query = query.filter(models.Sighting.timestamp >= start_date)
+        target_query = target_query.filter(models.Sighting.timestamp >= start_date)
     if end_date:
-        query = query.filter(models.Sighting.timestamp <= end_date)
-        
-    sightings = query.all()
-    
-    # 2. Process in Python to find trips
-    trips = {} # (origin, destination) -> count
-    
-    if not sightings:
+        target_query = target_query.filter(models.Sighting.timestamp <= end_date)
+
+    target_sightings = (
+        target_query.order_by(models.Sighting.timestamp.desc()).limit(limit).all()
+    )
+    if not target_sightings:
         return []
 
-    current_plate = None
-    first_sighting = None
-    last_sighting = None
+    window = timedelta(seconds=time_window_seconds)
+    timestamps = [s.timestamp for s in target_sightings]
+    min_ts = min(timestamps) - window
+    max_ts = max(timestamps) + window
+    location_ids = list({s.location_id for s in target_sightings})
 
-    for sighting in sightings:
-        if sighting.plate_number != current_plate:
-            # New plate, finalize previous trip if valid
-            if current_plate and first_sighting and last_sighting and first_sighting != last_sighting:
-                origin = first_sighting.location_id
-                dest = last_sighting.location_id
-                if origin != dest:
-                    trips[(origin, dest)] = trips.get((origin, dest), 0) + 1
-            
-            # Reset for new plate
-            current_plate = sighting.plate_number
-            first_sighting = sighting
-            last_sighting = sighting
-        else:
-            # Same plate, update last sighting
-            last_sighting = sighting
+    candidates = (
+        db.query(models.Sighting)
+        .filter(
+            models.Sighting.location_id.in_(location_ids),
+            models.Sighting.timestamp >= min_ts,
+            models.Sighting.timestamp <= max_ts,
+            func.upper(models.Sighting.plate_number) != normalized_plate,
+        )
+        .order_by(models.Sighting.timestamp.asc())
+        .all()
+    )
 
-    # Finalize last plate
-    if current_plate and first_sighting and last_sighting and first_sighting != last_sighting:
-        origin = first_sighting.location_id
-        dest = last_sighting.location_id
-        if origin != dest:
-            trips[(origin, dest)] = trips.get((origin, dest), 0) + 1
+    candidates_by_location = defaultdict(list)
+    for candidate in candidates:
+        candidates_by_location[candidate.location_id].append(candidate)
 
-    # 3. Format results
     results = []
-    for (origin, dest), count in trips.items():
-        results.append({"origin": origin, "destination": dest, "count": count})
-        
+    for sighting in target_sightings:
+        followers = [
+            cand
+            for cand in candidates_by_location.get(sighting.location_id, [])
+            if abs((cand.timestamp - sighting.timestamp).total_seconds()) <= time_window_seconds
+        ]
+        if followers:
+            results.append({"leader_sighting": sighting, "followers": followers})
+
     return results
+
+
+@router.get("/od-matrix", response_model=List[schemas.ODMatrixEntry])
+def get_od_matrix(
+    db: Session = Depends(deps.get_db),
+    _: str = Depends(deps.verify_api_key),
+    start_date: Optional[datetime] = Query(None, description="Start date (ISO 8601)"),
+    end_date: Optional[datetime] = Query(None, description="End date (ISO 8601)"),
+) -> Any:
+    """
+    Calculate Origin-Destination Matrix from consecutive cross-location sightings per plate.
+    Returns a list of {origin, destination, count} objects.
+    """
+    subq_query = db.query(
+        models.Sighting.location_id.label("destination"),
+        func.lag(models.Sighting.location_id)
+        .over(
+            partition_by=models.Sighting.plate_number,
+            order_by=models.Sighting.timestamp,
+        )
+        .label("origin"),
+    )
+
+    if start_date:
+        subq_query = subq_query.filter(models.Sighting.timestamp >= start_date)
+    if end_date:
+        subq_query = subq_query.filter(models.Sighting.timestamp <= end_date)
+
+    subq = subq_query.subquery()
+
+    rows = (
+        db.query(
+            subq.c.origin,
+            subq.c.destination,
+            func.count().label("count"),
+        )
+        .filter(subq.c.origin.isnot(None), subq.c.origin != subq.c.destination)
+        .group_by(subq.c.origin, subq.c.destination)
+        .all()
+    )
+
+    return [
+        {"origin": origin, "destination": destination, "count": count}
+        for origin, destination, count in rows
+    ]

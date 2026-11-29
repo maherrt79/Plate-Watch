@@ -1,10 +1,15 @@
 locationId: "LOC-LOCAL-001"
-apiEndpoint: "http://100.121.199.65:8000/api/v1"
+# Override via PLATEWATCH_API_ENDPOINT env var for remote/Tailscale backends
+apiEndpoint: "http://localhost:8000/api/v1"
 apiKey: "dev-api-key-123"
 cameraSource: "test_video.mp4" # Path to local video file
-yoloModel: "yolov8n.pt"
+yoloModel: "models/yolo11n.pt"
+plateModel: "models/yolo11n-plate.pt"
 confidenceThreshold: 0.5
+plateFormat: "UK" # Options: UK, GENERIC (or set plateRegex / strictPlateValidation)
+strictPlateValidation: true
 storageDirectory: "./data/images"
+imageRetentionDays: 7
 logDirectory: "./logs"
 inputMode: "VIDEO" # Options: MOCK, VIDEO, WEBCAM
 webcamIndex: 0

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -38,7 +38,6 @@ const HeatmapLayer: React.FC<{ points: [number, number, number][] }> = ({ points
     useEffect(() => {
         if (!points.length) return;
 
-        // leaflet.heat adds heatLayer to L
         const heat = L.heatLayer(points, {
             radius: 25,
             blur: 15,
@@ -54,37 +53,83 @@ const HeatmapLayer: React.FC<{ points: [number, number, number][] }> = ({ points
     return null;
 };
 
+interface LocationMarkerGroup {
+    locationId: string;
+    representative: Sighting;
+    totalCount: number;
+    hotCount: number;
+}
+
 const CityMap: React.FC<CityMapProps> = ({ sightings, selectedSighting, showHeatmap = false, showTrajectory = true }) => {
 
-    // Prepare Heatmap Data
-    const heatmapPoints: [number, number, number][] = sightings
-        .map(s => {
-            const loc = ENTRANCES[s.location_id];
-            return loc ? [loc.lat, loc.lng, 1] : null; // 1 is intensity
-        })
-        .filter((p): p is [number, number, number] => p !== null);
+    const heatmapPoints = useMemo<[number, number, number][]>(() => {
+        return sightings
+            .map(s => {
+                const loc = ENTRANCES[s.location_id];
+                return loc ? [loc.lat, loc.lng, 1] : null;
+            })
+            .filter((p): p is [number, number, number] => p !== null);
+    }, [sightings]);
 
-    // Prepare Trajectory Data & Order Map
-    let trajectoryPositions: [number, number][] = [];
-    const sightingOrderMap: Record<string, number> = {};
+    const { trajectorySightings, trajectoryPositions, sightingOrderMap } = useMemo(() => {
+        if (!selectedSighting || !showTrajectory) {
+            return {
+                trajectorySightings: [] as Sighting[],
+                trajectoryPositions: [] as [number, number][],
+                sightingOrderMap: {} as Record<string, number>,
+            };
+        }
 
-    if (selectedSighting && showTrajectory) {
         const vehicleSightings = sightings
             .filter(s => s.plate_number === selectedSighting.plate_number)
             .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
-        trajectoryPositions = vehicleSightings
+        const positions = vehicleSightings
             .map(s => {
                 const loc = ENTRANCES[s.location_id];
                 return loc ? [loc.lat, loc.lng] : null;
             })
             .filter((p): p is [number, number] => p !== null);
 
-        // Map sighting ID to its 1-based index in the sequence
+        const orderMap: Record<string, number> = {};
         vehicleSightings.forEach((s, index) => {
-            sightingOrderMap[s.id] = index + 1;
+            orderMap[s.id] = index + 1;
         });
-    }
+
+        return {
+            trajectorySightings: vehicleSightings,
+            trajectoryPositions: positions,
+            sightingOrderMap: orderMap,
+        };
+    }, [sightings, selectedSighting, showTrajectory]);
+
+    const locationGroups = useMemo<LocationMarkerGroup[]>(() => {
+        const grouped = new Map<string, Sighting[]>();
+        for (const s of sightings) {
+            if (!ENTRANCES[s.location_id]) continue;
+            if (selectedSighting && showTrajectory && sightingOrderMap[s.id]) continue;
+            const bucket = grouped.get(s.location_id) || [];
+            bucket.push(s);
+            grouped.set(s.location_id, bucket);
+        }
+
+        const result: LocationMarkerGroup[] = [];
+        grouped.forEach((items, locationId) => {
+            const sorted = [...items].sort((a, b) => {
+                if (Boolean(a.is_hot) !== Boolean(b.is_hot)) {
+                    return a.is_hot ? -1 : 1;
+                }
+                return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+            });
+            result.push({
+                locationId,
+                representative: sorted[0],
+                totalCount: items.length,
+                hotCount: items.filter(i => i.is_hot).length,
+            });
+        });
+        return result;
+    }, [sightings, selectedSighting, showTrajectory, sightingOrderMap]);
 
     return (
         <div style={{ height: '600px', width: '100%', borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(0, 229, 255, 0.2)', boxShadow: '0 0 20px rgba(0, 229, 255, 0.1)' }}>
@@ -116,8 +161,39 @@ const CityMap: React.FC<CityMapProps> = ({ sightings, selectedSighting, showHeat
                     </Marker>
                 ))}
 
-                {/* Sighting Markers */}
-                {sightings.map((sighting) => {
+                {/* Grouped Location Sighting Markers */}
+                {locationGroups.map(({ locationId, representative, totalCount, hotCount }) => {
+                    const location = ENTRANCES[locationId];
+                    if (!location) return null;
+
+                    const isSelected = selectedSighting?.id === representative.id;
+                    const icon = createCustomIcon(hotCount > 0 || !!representative.is_hot, isSelected);
+
+                    return (
+                        <Marker
+                            key={`loc-${locationId}`}
+                            position={[location.lat, location.lng]}
+                            icon={icon}
+                            zIndexOffset={hotCount > 0 || isSelected ? 1000 : 0}
+                        >
+                            <Popup className="custom-popup">
+                                <strong>{representative.plate_number}</strong><br />
+                                {location.label}<br />
+                                {new Date(representative.timestamp).toLocaleString()}<br />
+                                {representative.is_hot && <span style={{ color: '#ff1744', fontWeight: 'bold' }}>HOTLIST ALERT!<br /></span>}
+                                {representative.vehicle_make && (
+                                    <>{representative.vehicle_make} {representative.vehicle_model} ({representative.vehicle_color})<br /></>
+                                )}
+                                {totalCount > 1 && (
+                                    <span>Total sightings here: {totalCount} ({hotCount} alerts)</span>
+                                )}
+                            </Popup>
+                        </Marker>
+                    );
+                })}
+
+                {/* Selected Vehicle Trajectory Sequence Markers */}
+                {trajectorySightings.map((sighting) => {
                     const location = ENTRANCES[sighting.location_id];
                     if (!location) return null;
 
@@ -130,7 +206,7 @@ const CityMap: React.FC<CityMapProps> = ({ sightings, selectedSighting, showHeat
                             key={sighting.id}
                             position={[location.lat, location.lng]}
                             icon={icon}
-                            zIndexOffset={sighting.is_hot || isSelected ? 1000 : 0}
+                            zIndexOffset={isSelected ? 1200 : 1100}
                         >
                             <Popup className="custom-popup">
                                 <strong>{sighting.plate_number}</strong><br />

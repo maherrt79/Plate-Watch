@@ -12,6 +12,14 @@ NC='\033[0m' # No Color
 
 echo -e "${BLUE}Starting Plate-Watch Local Deployment...${NC}"
 
+dc() {
+    if docker compose version >/dev/null 2>&1; then
+        docker compose "$@"
+    else
+        docker-compose "$@"
+    fi
+}
+
 # Function to cleanup background processes on exit
 cleanup() {
     echo -e "\n${RED}Stopping services...${NC}"
@@ -28,14 +36,14 @@ cleanup() {
     fi
 
     echo "Stopping Docker services..."
-    docker-compose down
+    dc down
 
     echo -e "${GREEN}All services stopped.${NC}"
     exit
 }
 
-# Trap SIGINT (Ctrl+C)
-trap cleanup SIGINT
+# Trap SIGINT and SIGTERM
+trap cleanup SIGINT SIGTERM
 
 # 1. Check Prerequisites
 echo -e "${BLUE}[1/4] Checking prerequisites...${NC}"
@@ -45,7 +53,7 @@ command -v python3 >/dev/null 2>&1 || { echo >&2 "python3 is required but not in
 
 # 2. Start Backend & Database
 echo -e "${BLUE}[2/4] Starting Backend & Database (Docker)...${NC}"
-docker-compose up -d --build
+dc up -d --build
 echo -e "${GREEN}Backend & Database started.${NC}"
 
 # 3. Start Web Application
@@ -63,13 +71,18 @@ echo -e "${GREEN}Web Application started (PID: $WEB_PID).${NC}"
 # 4. Start Edge Device Simulation
 echo -e "${BLUE}[4/4] Starting Edge Device Simulation...${NC}"
 cd edge_device
+NEW_VENV=0
 if [ ! -d "venv" ]; then
     echo "Creating Python virtual environment..."
     python3 -m venv venv
+    NEW_VENV=1
 fi
 source venv/bin/activate
-echo "Installing Python dependencies..."
-pip install -r requirements.txt > /dev/null
+if [ "$NEW_VENV" -eq 1 ] || [ ! -f "venv/.deps_installed" ] || [ "requirements.txt" -nt "venv/.deps_installed" ]; then
+    echo "Installing Python dependencies..."
+    pip install -r requirements.txt > /dev/null
+    touch venv/.deps_installed
+fi
 python main.py &
 EDGE_PID=$!
 cd ..

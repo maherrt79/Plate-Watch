@@ -1,17 +1,22 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Container, Typography, AppBar, Toolbar, Box, Button, ThemeProvider, CssBaseline } from '@mui/material';
+import { Container, Typography, AppBar, Toolbar, Box, Button, ThemeProvider, CssBaseline, CircularProgress } from '@mui/material';
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import { SightingsList } from './components/SightingsList';
-import { HotlistManager } from './components/HotlistManager';
 import LocalPoliceIcon from '@mui/icons-material/LocalPolice';
-import MapDashboard from './pages/MapDashboard';
-import AnalyticsDashboard from './pages/AnalyticsDashboard';
 import theme from './theme';
 import { ToastProvider } from './contexts/ToastContext';
 import { useToast } from './contexts/ToastContextDefinition';
 import { setupInterceptors } from './services/api';
-import AlertsPage from './pages/AlertsPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const MapDashboard = lazy(() => import('./pages/MapDashboard'));
+const AnalyticsDashboard = lazy(() => import('./pages/AnalyticsDashboard'));
+const DevicesPage = lazy(() => import('./pages/DevicesPage'));
+const HotlistManager = lazy(() =>
+  import('./components/HotlistManager').then((m) => ({ default: m.HotlistManager }))
+);
 
 const queryClient = new QueryClient();
 
@@ -26,11 +31,19 @@ function Dashboard() {
   );
 }
 
+function PageLoader() {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
+      <CircularProgress color="primary" />
+    </Box>
+  );
+}
+
 function AppContent() {
   const { showToast } = useToast();
 
   useEffect(() => {
-    setupInterceptors(showToast);
+    return setupInterceptors(showToast);
   }, [showToast]);
 
   return (
@@ -46,18 +59,24 @@ function AppContent() {
             <Button color="inherit" component={Link} to="/alerts" sx={{ color: 'primary.main', fontWeight: 'bold' }}>Live Feed</Button>
             <Button color="inherit" component={Link} to="/map">Map</Button>
             <Button color="inherit" component={Link} to="/hotlists">Hotlists</Button>
+            <Button color="inherit" component={Link} to="/devices">Devices</Button>
             <Button color="inherit" component={Link} to="/analytics">Analytics</Button>
           </Toolbar>
         </Container>
       </AppBar>
       <Container maxWidth="xl" sx={{ mt: 4, flex: 1 }}>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/alerts" element={<AlertsPage />} />
-          <Route path="/map" element={<MapDashboard />} />
-          <Route path="/hotlists" element={<HotlistManager />} />
-          <Route path="/analytics" element={<AnalyticsDashboard />} />
-        </Routes>
+        <ErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+              <Route path="/map" element={<MapDashboard />} />
+              <Route path="/hotlists" element={<HotlistManager />} />
+              <Route path="/devices" element={<DevicesPage />} />
+              <Route path="/analytics" element={<AnalyticsDashboard />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </Container>
     </Box>
   );
@@ -77,6 +96,5 @@ function App() {
     </QueryClientProvider>
   );
 }
-
 
 export default App;

@@ -10,6 +10,8 @@ venv/
 .venv
 pip-log.txt
 pip-delete-this-directory.txt
+.pytest_cache/
+edge_device/data/
 
 # Node
 node_modules/

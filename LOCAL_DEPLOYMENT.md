@@ -7,7 +7,7 @@ This document provides step-by-step instructions and a script to deploy the Plat
 Ensure you have the following installed on your machine:
 - **Docker & Docker Compose**: For running the backend API and PostgreSQL database.
 - **Node.js & npm**: For the web application.
-- **Python 3.9+**: For the edge device simulation.
+- **Python 3.12+**: For the backend test environment and edge device simulation.
 
 ## Automated Deployment
 
@@ -37,7 +37,7 @@ If you prefer to run components individually, follow these steps:
 Start the core services (FastAPI and PostgreSQL).
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 - **API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **Database GUI**: [http://localhost:8080](http://localhost:8080)
@@ -61,6 +61,28 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 python main.py
+```
+
+## Running Tests Locally
+
+Backend tests run against an isolated in-memory SQLite database via FastAPI's `TestClient`—no running Docker/Postgres instance is required.
+
+### One-Time Backend Test Environment Setup
+```bash
+python3 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements-dev.txt
+```
+
+### Run All Checks & Tests
+```bash
+./run_tests.sh
+```
+
+Or run an individual component:
+```bash
+./run_tests.sh backend
+./run_tests.sh edge
+./run_tests.sh web
 ```
 
 ## Troubleshooting

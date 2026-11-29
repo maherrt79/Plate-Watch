@@ -1,790 +1,269 @@
-**\# Plate-Watch System Design Document**
+# Plate-Watch System Design Document
 
-**\#\# Overview**
+> **Architecture Standard:** **Local Private Cloud ("The Local-First Standard")** in Phase 1. Hybrid and AWS Cloud deployments are documented in the **Future / Optional** section at the end.  
+> **Related Docs:** [Master Roadmap](./tasks.md) · [Requirements](./Requirements.md) · [Advanced Analytics Spec](./ADVANCED_ANALYTICS_SPEC.md) · [Deployment Strategy](../DEPLOYMENT_STRATEGY.md)
 
-The Plate-Watch system is a distributed vehicle monitoring solution consisting of three primary components:
+---
 
-1\. \*\*Edge Device\*\*: Raspberry Pi units running real-time ANPR processing  
-2\. \*\*Cloud Backend\*\*: Scalable API and database infrastructure for data ingestion and querying  
-3\. \*\*Web Application\*\*: Secure browser-based interface for searching and viewing sighting data
+## 1. Overview
 
-This design document outlines the technical architecture, technology stack, data models, and implementation approach for Stage 1 of the system.
+Plate-Watch is a distributed Automatic Number Plate Recognition (ANPR) and vehicle intelligence platform built around three components:
 
-**\#\# Technology Stack**
+1. **Edge Device (`edge_device/`)**: Local Python/CV units (Raspberry Pi 4 / Linux edge nodes) running real-time vehicle tracking, license plate detection, OCR, local representative image capture, and resilient store-and-forward transmission.
+2. **Local Private Cloud Backend (`backend/`)**: Containerized FastAPI + PostgreSQL 16 API server providing authenticated sighting ingestion, hotlist alerting, device registry management, and traffic analytics.
+3. **Web Application (`web_app/`)**: Dark "Command Center" React + TypeScript browser interface for live alert monitoring, interactive mapping, paginated search, hotlist & device administration, and analytics.
 
-**\#\#\# Edge Device (Component 1\)**  
-\- \*\*Platform\*\*: Raspberry Pi 4 (4GB+ RAM recommended)  
-\- \*\*Operating System\*\*: Raspberry Pi OS (Debian-based)  
-\- \*\*Programming Language\*\*: Python 3.9+  
-\- \*\*Computer Vision\*\*: OpenCV 4.x  
-\- \*\*AI/ML Framework\*\*:  
- \- YOLOv8 (ultralytics) for vehicle detection  
- \- EasyOCR or PaddleOCR for ANPR  
- \- SORT or DeepSORT for object tracking  
-\- \*\*HTTP Client\*\*: requests library  
-\- \*\*Configuration\*\*: YAML or JSON config files  
-\- \*\*Logging\*\*: Python logging module with file rotation
+---
 
-**\#\#\# Cloud Backend (Component 2\)**  
-\- \*\*Framework\*\*: FastAPI (Python 3.9+)  
-\- \*\*Database\*\*: AWS RDS PostgreSQL 14+ with TimescaleDB extension (for time-series optimization)  
-\- \*\*ORM\*\*: SQLAlchemy 2.x  
-\- \*\*Authentication\*\*: AWS Cognito for user authentication \+ API Gateway API keys for device authentication  
-\- \*\*API Documentation\*\*: OpenAPI/Swagger (built into FastAPI)  
-\- \*\*Deployment\*\*: AWS ECS Fargate (containerized) or AWS Lambda with API Gateway  
-\- \*\*Cloud Platform\*\*: AWS (primary)  
-\- \*\*MQTT Support\*\*: AWS IoT Core for edge device communication (alternative to REST)  
-\- \*\*Secrets Management\*\*: AWS Secrets Manager for API keys and credentials  
-\- \*\*Monitoring\*\*: AWS CloudWatch for logs and metrics
+## 2. Technology Stack (Phase 1: Local-First Standard)
 
-**\#\#\# Web Application (Component 3\)**  
-\- \*\*Framework\*\*: React 18+ with TypeScript  
-\- \*\*UI Library\*\*: Material-UI (MUI) or Tailwind CSS  
-\- \*\*State Management\*\*: React Query for server state  
-\- \*\*Authentication\*\*: AWS Cognito (OAuth 2.0 / OpenID Connect \+ email/password)  
-**## Technology Stack**
+### Edge Device (`edge_device/`)
+- **Hardware Target**: Raspberry Pi 4 (4GB+ RAM, 64-bit OS) or x86_64 edge host
+- **Language & Runtime**: Python 3.12+ (`venv` with pinned `edge_device/requirements.txt`)
+- **Computer Vision & AI**:
+  - `OpenCV 4.x` (`opencv-python-headless`) for video capture (local file, USB/Pi camera, RTSP)
+  - `Ultralytics YOLO11` (`yolo11n.pt` vehicle detection + tracking; `yolo11n-plate.pt` / custom trained `yolo11n-syria-plate.pt` for plate localization)
+  - `PaddleOCR` (with custom Syrian plate OCR fine-tuning & Arabic-Indic numeral normalization in Phase 1C)
+  - `ONNX / NCNN` export path for low-latency ARM64 inference on Raspberry Pi 4 (`PW-202`, `PW-206`)
+- **Validation & Consensus**: Pluggable multi-region plate validator architecture (UK & Generic/Regex implemented; Syrian/MENA & EU in Phase 1C), resolution/confidence-weighted voting, positional character consensus
+- **Resilience & Storage**: Asynchronous `CloudClient` with `requests.Session`, exponential backoff retries, local SQLite offline queue (`pending_sightings.db`), and local 7-day rolling JPEG archival (`ImageStorageManager`)
+- **Process Supervision**: `systemd` unit (`edge_device/plate-watch.service`)
 
-**### Edge Device (Component 1)**  
-- **Platform**: Raspberry Pi 4 (4GB+ RAM recommended)  
-- **Operating System**: Raspberry Pi OS (Debian-based)  
-- **Programming Language**: Python 3.9+  
-- **Computer Vision**: OpenCV 4.x  
-- **AI/ML Framework**:  
- - YOLOv8 (ultralytics) for vehicle detection  
- - EasyOCR or PaddleOCR for ANPR  
- - SORT or DeepSORT for object tracking  
-- **HTTP Client**: requests library  
-- **Configuration**: YAML or JSON config files  
-- **Logging**: Python logging module with file rotation
+### Local Private Cloud Backend (`backend/`)
+- **Framework**: FastAPI (Python 3.12+) on Uvicorn
+- **Database**: Containerized **PostgreSQL 16** (standard relational tables with composite indexes in Phase 1D; TimescaleDB hypertables as an optional scale-up trigger beyond ~10M sightings)
+- **ORM & Migrations**: SQLAlchemy 2.x + Alembic (`backend/alembic/versions/0001_initial_schema.py`)
+- **Validation**: Pydantic v2 + `pydantic-settings`
+- **Authentication & Security**:
+  - **Edge Devices (Implemented)**: Fail-closed `x-api-key` verification against SHA-256 `Device.api_key_hash` in PostgreSQL (with `USE_MOCK_AUTH=true` dev toggle)
+  - **Web Operators (Phase 1B — `PW-104`)**: Self-hosted FastAPI JWT (access + refresh tokens) backed by a local PostgreSQL `users` table with Argon2/bcrypt password hashes and RBAC (`admin`, `operator`, `viewer`)
+- **Real-Time Alerts (Phase 1B — `PW-101`)**: FastAPI WebSockets (`/ws/alerts`) broadcasting hotlist matches in real time
+- **Gateway & Remote Access (Phase 1D)**: Nginx reverse proxy with TLS/HTTPS + WebSocket upgrades; **Tailscale** ("Virtual Cable") for zero-port-forwarding remote access and edge-to-server connectivity
 
-**### Cloud Backend (Component 2)**  
-- **Framework**: FastAPI (Python 3.9+)  
-- **Database**: AWS RDS PostgreSQL 14+ with TimescaleDB extension (for time-series optimization)  
-- **ORM**: SQLAlchemy 2.x  
-- **Authentication**: AWS Cognito for user authentication + API Gateway API keys for device authentication  
-- **API Documentation**: OpenAPI/Swagger (built into FastAPI)  
-- **Deployment**: AWS ECS Fargate (containerized) or AWS Lambda with API Gateway  
-- **Cloud Platform**: AWS (primary)  
-- **MQTT Support**: AWS IoT Core for edge device communication (alternative to REST)  
-- **Secrets Management**: AWS Secrets Manager for API keys and credentials  
-- **Monitoring**: AWS CloudWatch for logs and metrics
+### Web Application (`web_app/`)
+- **Framework & Build**: React 19 + TypeScript 5.9 + Vite 7 (route-level lazy loading + `manualChunks`)
+- **UI & Styling**: Material UI (MUI v7) + Tailwind CSS v4 (Command Center dark "Void" aesthetic)
+- **State & Routing**: TanStack Query v5 + React Router v7 + Axios
+- **Mapping**: Leaflet + `react-leaflet` + `leaflet.heat` (dark CartoDB tiles, grouped markers, heatmap layer, numbered vehicle trajectories)
+- **Resilience**: React `ErrorBoundary`, global Axios error formatting (`formatApiError`), toast notifications
 
-**### Web Application (Component 3)**  
-- **Framework**: React 18+ with TypeScript  
-- **UI Library**: Material-UI (MUI) or Tailwind CSS  
-- **State Management**: React Query for server state  
-- **Authentication**: AWS Cognito (OAuth 2.0 / OpenID Connect + email/password)  
-- **HTTP Client**: Axios with AWS Amplify for Cognito integration  
-- **Routing**: React Router v6  
-- **Build Tool**: Vite  
-- **Deployment**: AWS S3 + CloudFront CDN  
-- **Hosting**: AWS Amplify Hosting (alternative for CI/CD integration)
+---
 
-**## Architecture**
+## 3. System Architecture
 
-### Local Development Architecture
+### 3.1 Local Development Architecture (Active)
 
-To support rapid iteration and offline development, the system supports a fully local deployment mode using Docker and local services.
+Developers run the full stack offline on one machine using `deploy_local.sh` or Docker Compose:
+- **Docker Compose (`docker-compose.yml`)**: `db` (PostgreSQL with `pg_isready` healthcheck), `backend` (FastAPI with reload + `USE_MOCK_AUTH=true`), `adminer` (DB UI on `:8080`).
+- **Host Processes**: `web_app` Vite dev server (`:5173`) and `edge_device/main.py` in `MOCK`, `VIDEO`, or `WEBCAM` mode.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Local Developer Machine                   │
-│                                                                 │
-│  ┌──────────────┐      ┌─────────────────────────────────────┐  │
-│  │ Edge Sim     │      │ Docker Compose Environment          │  │
-│  │ (Python)     │      │                                     │  │
-│  │ Video File   │─────▶│  ┌──────────────┐  ┌─────────────┐  │  │
-│  │              │ HTTP │  │ FastAPI App  │  │ PostgreSQL  │  │  │
-│  │              │ POST │  │ (Backend)    │──│ (DB)        │  │  │
-│  └──────┬───────┘      │  └──────┬───────┘  └─────────────┘  │  │
-│         │              │         │                           │  │
-│         │              │         │ HTTP API                  │  │
-│         │              └─────────┼───────────────────────────┘  │
-│         │                        │                              │
-│         │                        ▼                              │
-│         │              ┌─────────────────────────────────────┐  │
-│         └─────────────▶│ Web Application                     │  │
-│           Local FS     │ (React + Vite Dev Server)           │  │
-│           Images       └─────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
-```
+### 3.2 Local Private Cloud Architecture (Phase 1 Production Standard)
 
-**Key Differences from Cloud:**
-- **Database**: Local PostgreSQL container instead of AWS RDS.
-- **Auth**: Simplified "Dev Auth" (mock tokens) instead of AWS Cognito/API Gateway.
-- **Storage**: Local filesystem for images instead of S3 (Edge already does this, but Web App will serve from local dev server or mock S3).
-- **Edge**: Runs as a script reading a video file, not a service on a Pi.
-
-### Local Private Cloud Architecture (Phase 1 Production)
-
-For the initial production deployment, the system runs on a dedicated local server (Local Private Cloud) alongside the Edge Devices. This provides data sovereignty, low latency, and zero cloud costs.
+All services run on a dedicated self-hosted server (e.g., Intel NUC / Ubuntu Server) on the local LAN or private Tailscale Tailnet—ensuring full data sovereignty, sub-second dashboard updates, and zero recurring cloud bills.
 
 ```mermaid
 graph TD
-    subgraph "Local Private Network"
-        Edge[Edge Devices] -->|HTTP/POST| Gateway[Nginx Gateway]
-        Gateway --> API[FastAPI Container]
-        API --> DB[(PostgreSQL + TimescaleDB)]
-        API --> FS[Local File System (Images)]
-        Web[Web App Container] --> API
-        User[Local Operator] -->|Browser| Web
+    subgraph "Edge Layer (1-20 Cameras)"
+        Edge1["Raspberry Pi Edge 1 (YOLO11 + Syrian OCR + SQLite Queue)"]
+        EdgeN["Raspberry Pi Edge N (Local 7-Day JPEG Store)"]
     end
+
+    subgraph "Local Private Cloud Server (Docker Compose Prod)"
+        Nginx["Nginx Reverse Proxy (TLS + WS Upgrade)"]
+        API["FastAPI Backend (REST + /ws/alerts + Local JWT/RBAC)"]
+        Web["Static Web App Container (React 19 Build)"]
+        DB[("PostgreSQL 16 (Composite Indexes)")]
+        Backup["Nightly pg_dump (30-Day Rotation)"]
+    end
+
+    subgraph "Operators (LAN / Tailscale VPN)"
+        Op["Operator Browser (Command Center UI)"]
+    end
+
+    Edge1 -->|"HTTPS POST + x-api-key"| Nginx
+    EdgeN -->|"HTTPS POST + x-api-key"| Nginx
+    Op -->|"HTTPS + JWT / WSS"| Nginx
+    Nginx --> Web
+    Nginx --> API
+    API --> DB
+    DB --> Backup
 ```
 
-**Key Characteristics:**
-- **Infrastructure**: Self-hosted Docker orchestration on a dedicated server (e.g., Linux Server).
-- **Database**: PostgreSQL with TimescaleDB running in a local container.
-- **Storage**: Images stored on local RAID storage, served via Nginx or API.
-- **Authentication**: Local "Simulated Auth" or Lightweight Auth Service (keycloak/basic-auth) instead of AWS Cognito.
-- **Remote Access**: Secured via VPN (Tailscale/WireGuard) or Cloudflare Tunnel.
+*See [DEPLOYMENT_STRATEGY.md](../DEPLOYMENT_STRATEGY.md) for hardware sizing, backup procedures, and Phase 2 server-side RAID image storage.*
 
-See [DEPLOYMENT_STRATEGY.md](../DEPLOYMENT_STRATEGY.md) for detailed hardware specs and setup.
+---
 
-### AWS Cloud Architecture Overview
+## 4. Component Design & Implemented Structure
 
-The Plate-Watch system leverages AWS managed services for scalability, reliability, and security:
+### 4.1 Edge Device (`edge_device/`)
 
-\- \*\*AWS RDS PostgreSQL\*\*: Managed relational database with Multi-AZ deployment for high availability  
-\- \*\*AWS Cognito\*\*: Fully managed user authentication and authorization service  
-\- \*\*AWS S3 \+ CloudFront\*\*: Global content delivery for web application with low latency  
-\- \*\*AWS Secrets Manager\*\*: Secure storage for database credentials and API keys  
-\- \*\*AWS CloudWatch\*\*: Centralized logging, monitoring, and alerting  
-\- \*\*AWS VPC\*\*: Network isolation and security for backend services
-
-**\#\#\# System Architecture Diagram**
-
-\`\`\`  
-┌─────────────────────────────────────────────────────────────────┐  
-│                         Edge Devices                             │  
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐          │  
-│  │ Raspberry Pi │  │ Raspberry Pi │  │ Raspberry Pi │          │  
-│  │  LOC-001     │  │  LOC-002     │  │  LOC-003     │          │  
-│  │              │  │              │  │              │          │  
-│  │ Camera       │  │ Camera       │  │ Camera       │          │  
-│  │ ANPR Engine  │  │ ANPR Engine  │  │ ANPR Engine  │          │  
-│  │ Local Store  │  │ Local Store  │  │ Local Store  │          │  
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘          │  
-│         │                  │                  │                  │  
-└─────────┼──────────────────┼──────────────────┼──────────────────┘  
-         │                  │                  │  
-         │  HTTPS POST      │                  │  
-         │  JSON Payload    │                  │  
-         │                  │                  │  
-         ▼                  ▼                  ▼  
-┌─────────────────────────────────────────────────────────────────┐  
-│                      AWS Cloud Backend                           │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS API Gateway                                           │ │  
-│  │  \- API Key authentication for devices                      │ │  
-│  │  \- Cognito authorizer for users                            │ │  
-│  │  \- Rate limiting & throttling                              │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  FastAPI on AWS ECS Fargate                                │ │  
-│  │  \- POST /api/v1/sightings (device ingestion)               │ │  
-│  │  \- GET /api/v1/sightings (user queries)                    │ │  
-│  │  \- Validation & Business Logic                             │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS RDS PostgreSQL                                        │ │  
-│  │  \- sightings table (indexed)                               │ │  
-│  │  \- devices table (device registry)                         │ │  
-│  │  \- Multi-AZ for high availability                          │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS Cognito User Pool                                     │ │  
-│  │  \- User authentication & management                        │ │  
-│  │  \- OAuth 2.0 / OpenID Connect                              │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS CloudWatch                                            │ │  
-│  │  \- Application logs & metrics                              │ │  
-│  │  \- Alarms & monitoring                                     │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-└─────────────────────────────────────────────────────────────────┘  
-                             │  
-                             │ HTTPS GET  
-                             │ JSON Response  
-                             │  
-                             ▼  
-┌─────────────────────────────────────────────────────────────────┐  
-│              Web Application (React on AWS)                      │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS CloudFront CDN                                        │ │  
-│  │  \- Global content delivery                                 │ │  
-│  │  \- HTTPS/SSL termination                                   │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  AWS S3 Static Hosting                                     │ │  
-│  │  \- React build artifacts                                   │ │  
-│  │  \- Versioned deployments                                   │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  Authentication (AWS Cognito SDK)                          │ │  
-│  │  \- Login (email/password \+ OAuth)                          │ │  
-│  │  \- Session Management with JWT                             │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  Plate Search View (Primary Feature)                       │ │  
-│  │  \- Search Input                                            │ │  
-│  │  \- Results List (timestamp \+ location)                     │ │  
-│  │  \- Chronological Display                                   │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-│  ┌────────────────────────────────────────────────────────────┐ │  
-│  │  Advanced Filters (Optional)                               │ │  
-│  │  \- Location Filter                                         │ │  
-│  │  \- Date Range Filter                                       │ │  
-│  └────────────────────────────────────────────────────────────┘ │  
-└─────────────────────────────────────────────────────────────────┘  
-\`\`\`
-
-**\#\# Components and Interfaces**
-
-**\#\#\# Component 1: Edge Device**
-
-**\#\#\#\# Module Structure**  
-\`\`\`  
-edge\_device/  
-├── config/  
-│   └── device\_config.yaml          \# Location ID, API endpoint, credentials  
-├── models/  
-│   ├── vehicle\_detector.py         \# YOLOv8 wrapper  
-│   ├── plate\_reader.py             \# ANPR engine (EasyOCR/PaddleOCR)  
-│   └── object\_tracker.py           \# SORT/DeepSORT tracker  
-├── core/  
-│   ├── video\_processor.py          \# Main processing loop  
-│   ├── sighting\_manager.py         \# De-duplication logic  
-│   └── event\_handler.py            \# Sighting event triggering  
-├── storage/  
-│   ├── image\_storage.py            \# Local image saving  
-│   └── cleanup\_manager.py          \# 7-day retention policy  
-├── transmission/  
-│   ├── cloud\_client.py             \# HTTP client for API  
-│   └── retry\_handler.py            \# Exponential backoff retry  
-├── utils/  
-│   ├── logger.py                   \# Logging configuration  
-│   └── validators.py               \# Config validation  
-└── main.py                         \# Entry point  
-\`\`\`
-
-**\#\#\#\# Key Classes and Interfaces**
-
-\*\*VideoProcessor\*\*  
-\`\`\`python  
-class VideoProcessor:  
-   def \_\_init\_\_(self, config: DeviceConfig):  
-       self.camera \= cv2.VideoCapture(config.camera\_source)  
-       self.detector \= VehicleDetector()  
-       self.tracker \= ObjectTracker()  
-       self.plate\_reader \= PlateReader()  
-       self.sighting\_manager \= SightingManager()  
-        
-   def process\_frame(self, frame: np.ndarray) \-\> None:  
-       *\# Detect vehicles*  
-       detections \= self.detector.detect(frame)  
-        
-       *\# Update tracker*  
-       tracked\_objects \= self.tracker.update(detections)  
-        
-       *\# Process each tracked vehicle*  
-       for obj in tracked\_objects:  
-           if not self.sighting\_manager.is\_processed(obj.tracker\_id):  
-               plate\_text, confidence \= self.plate\_reader.read(frame, obj.bbox)  
-               if plate\_text:  
-                   self.trigger\_sighting\_event(obj, plate\_text, confidence)  
-\`\`\`
-
-\*\*SightingManager\*\*  
-\`\`\`python  
-class SightingManager:  
-   def \_\_init\_\_(self):  
-       self.processed\_trackers: Set\[int\] \= set()  
-        
-   def is\_processed(self, tracker\_id: int) \-\> bool:  
-       return tracker\_id in self.processed\_trackers  
-        
-   def mark\_processed(self, tracker\_id: int) \-\> None:  
-       self.processed\_trackers.add(tracker\_id)  
-        
-   def remove\_tracker(self, tracker\_id: int) \-\> None:  
-       self.processed\_trackers.discard(tracker\_id)  
-\`\`\`
-
-\*\*CloudClient\*\*  
-\`\`\`python  
-class CloudClient:  
-   def \_\_init\_\_(self, api\_url: str, api\_key: str):  
-       self.api\_url \= api\_url  
-       self.headers \= {  
-           "x-api-key": api\_key,  *\# AWS API Gateway API key format*  
-           "Content-Type": "application/json"  
-       }  
-        
-   def send\_sighting(self, payload: dict) \-\> bool:  
-       *\# POST to AWS API Gateway endpoint /api/v1/sightings with retry logic*  
-       *\# Returns True on success, False on failure*  
-\`\`\`
-
-**\#\#\#\# Data Flow**  
-1\. Camera captures frame at 10+ FPS  
-2\. YOLOv8 detects vehicle bounding boxes  
-3\. SORT/DeepSORT assigns/maintains tracker IDs  
-4\. ANPR model reads plates for each tracked vehicle  
-5\. On first successful read for a tracker ID:  
-  \- Trigger sighting event  
-  \- Save image: \`\[timestamp\]\_\[plateNumber\].jpg\`  
-  \- Send JSON to cloud: \`{"plateNumber": "...", "timestamp": "...", "locationId": "..."}\`  
-6\. Mark tracker as processed  
-7\. Remove tracker when vehicle exits frame
-
-**\#\#\# Component 2: Cloud Backend**
-
-**\#\#\#\# API Structure**  
-\`\`\`  
-backend/  
-├── app/  
-│   ├── api/  
-│   │   ├── v1/  
-│   │   │   ├── endpoints/  
-│   │   │   │   ├── sightings.py        \# Ingestion \+ Query endpoints  
-│   │   │   │   └── devices.py          \# Device management  
-│   │   │   └── router.py  
-│   │   └── deps.py                     \# Dependency injection  
-│   ├── core/  
-│   │   ├── config.py                   \# Settings management (AWS SSM/Secrets Manager)  
-│   │   ├── security.py                 \# API key validation, Cognito JWT verification  
-│   │   ├── database.py                 \# AWS RDS connection  
-│   │   └── aws.py                      \# AWS service clients (Cognito, Secrets Manager)  
-│   ├── models/  
-│   │   ├── sighting.py                 \# SQLAlchemy models  
-│   │   └── device.py  
-│   ├── schemas/  
-│   │   ├── sighting.py                 \# Pydantic schemas  
-│   │   └── device.py  
-│   ├── crud/  
-│   │   ├── sighting.py                 \# Database operations  
-│   │   └── device.py  
-│   └── main.py                         \# FastAPI app  
-├── alembic/                            \# Database migrations  
-├── tests/  
-├── Dockerfile                          \# Container for ECS Fargate  
-└── requirements.txt  
-\`\`\`
-
-**\#\#\#\# API Endpoints**
-
-\*\*Ingestion API (Device Authentication via AWS API Gateway)\*\*  
-\`\`\`  
-POST /api/v1/sightings  
-Headers:  
- x-api-key: \<aws\_api\_gateway\_key\>  
- Content-Type: application/json  
-Body: {  
- "plateNumber": "XYZ-789",  
- "timestamp": "2025-11-07T22:05:10Z",  
- "locationId": "LOC-001\_Main-St-Bridge"  
-}  
-Response: 201 Created  
-{  
- "id": "uuid",  
- "message": "Sighting recorded successfully"  
-}  
-\`\`\`
-
-\*\*Query API (User Authentication via AWS Cognito)\*\*  
-\`\`\`  
-GET /api/v1/sightings?plateNumber=XYZ-789\&page=1\&limit=100  
-Headers: Authorization: Bearer \<cognito\_jwt\_token\>  
-Response: 200 OK  
-{  
- "data": \[  
-   {  
-     "id": "uuid",  
-     "plateNumber": "XYZ-789",  
-     "timestamp": "2025-11-07T22:05:10Z",  
-     "locationId": "LOC-001\_Main-St-Bridge",  
-     "createdAt": "2025-11-07T22:05:11Z"  
-   }  
- \],  
- "pagination": {  
-   "page": 1,  
-   "limit": 100,  
-   "total": 1,  
-   "pages": 1  
- }  
-}  
-\`\`\`
-
-\*\*Authentication (Handled by AWS Cognito)\*\*  
-\`\`\`  
-\# User authentication is handled directly by AWS Cognito  
-\# Web application uses AWS Amplify SDK to interact with Cognito  
-\# No custom auth endpoints needed \- Cognito provides:  
-\# \- Sign up  
-\# \- Sign in (email/password)  
-\# \- OAuth 2.0 / Social login  
-\# \- Password reset  
-\# \- MFA (optional)  
-\# \- JWT token generation and validation
-
-\# Backend validates Cognito JWT tokens via API Gateway Cognito Authorizer  
-\`\`\`
-
-**\#\#\#\# Key Classes**
-
-\*\*Sighting Model (SQLAlchemy for AWS RDS PostgreSQL)\*\*  
-\`\`\`python  
-class Sighting(Base):  
-   \_\_tablename\_\_ \= "sightings"  
-    
-   id \= Column(UUID(as\_uuid\=True), primary\_key\=True, default\=uuid.uuid4)  
-   plate\_number \= Column(String(20), nullable\=False, index\=True)  
-   timestamp \= Column(DateTime(timezone\=True), nullable\=False, index\=True)  
-   location\_id \= Column(String(100), nullable\=False, index\=True)  
-   created\_at \= Column(DateTime(timezone\=True), server\_default\=func.now())  
-    
-   *\# Indexes for query optimization on RDS*  
-   \_\_table\_args\_\_ \= (  
-       Index('idx\_plate\_timestamp', 'plate\_number', 'timestamp'),  
-       Index('idx\_location\_timestamp', 'location\_id', 'timestamp'),  
-   )  
-\`\`\`
-
-\*\*Sighting Schema (Pydantic)\*\*  
-\`\`\`python  
-class SightingCreate(BaseModel):  
-   plateNumber: str \= Field(..., min\_length\=1, max\_length\=20)  
-   timestamp: datetime  
-   locationId: str \= Field(..., min\_length\=1, max\_length\=100)
-
-class SightingResponse(BaseModel):  
-   id: UUID  
-   plateNumber: str  
-   timestamp: datetime  
-   locationId: str  
-   createdAt: datetime  
-\`\`\`
-
-**\#\#\# Component 3: Web Application**
-
-**\#\#\#\# Application Structure**  
-\`\`\`  
-web\_app/  
-├── src/  
-│   ├── components/  
-│   │   ├── auth/  
-│   │   │   ├── LoginForm.tsx  
-│   │   │   ├── RegisterForm.tsx  
-│   │   │   └── ProtectedRoute.tsx  
-│   │   ├── search/  
-│   │   │   ├── PlateSearchInput.tsx  
-│   │   │   ├── SightingsList.tsx  
-│   │   │   └── SightingCard.tsx  
-│   │   ├── filters/  
-│   │   │   ├── LocationFilter.tsx  
-│   │   │   ├── DateRangeFilter.tsx  
-│   │   │   └── FilterPanel.tsx  
-│   │   ├── map/
-│   │   │   ├── CityMap.tsx
-│   │   │   └── MapController.tsx  
-│   │   └── common/  
-│   │       ├── Pagination.tsx  
-│   │       ├── LoadingSpinner.tsx  
-│   │       └── ErrorMessage.tsx  
-│   ├── pages/  
-│   │   ├── LoginPage.tsx  
-│   │   ├── DashboardPage.tsx  
-│   │   └── PlateSearchPage.tsx  
-│   ├── services/  
-│   │   ├── api.ts                      # Axios instance  
-│   │   ├── authService.ts              # Login/logout  
-│   │   └── sightingsService.ts         # Query sightings  
-│   ├── hooks/  
-│   │   ├── useAuth.ts  
-│   │   └── useSightings.ts  
-│   ├── types/  
-│   │   ├── sighting.ts  
-│   │   └── user.ts  
-│   ├── utils/  
-│   │   ├── dateFormatter.ts  
-│   │   └── validators.ts  
-│   ├── App.tsx  
-│   └── main.tsx  
-├── public/  
-└── package.json  
+```text
+edge_device/
+├── anpr_core/
+│   ├── config.py                # Feature flags, plate formats, shared OCR correction maps
+│   ├── core_logic.py            # Plate cleaning/validation, VehicleTracker (voting + eviction)
+│   ├── paddle_reader.py         # PaddleOCR wrapper + logic layer
+│   ├── vehicle_detector.py      # YOLO11 vehicle detection + ByteTrack/BoT-SORT tracking
+│   └── yolo_plate_detector.py   # YOLO11 license plate bounding-box detector
+├── config/
+│   └── device_config.yaml       # Location ID, endpoint, models, plateFormat, retention
+├── core/
+│   ├── image_storage.py         # ImageStorageManager (YYYYMMDDHHMMSS_<plate>.jpg + pruning)
+│   └── video_processor.py       # MockVideoProcessor & RealVideoProcessor (reconnect backoff)
+├── models/                      # Local .pt / ONNX / NCNN weights (versioned externally in 1C)
+├── tests/
+│   └── test_edge_core.py        # unittest suite (tracker, consensus, storage, CloudClient)
+├── transmission/
+│   └── cloud_client.py          # Async worker, requests.Session, backoff, SQLite queue, heartbeats
+├── main.py                      # Entry point (CLI + PLATEWATCH_* env overrides)
+├── plate-watch.service          # Systemd unit template
+└── requirements.txt             # Pinned Python dependencies
 ```
 
-#### Key Components
+#### Edge Data Flow
+1. Frame captured from local video, webcam, or RTSP stream (live disconnects recover with capped exponential backoff `1s -> 30s`).
+2. `VehicleDetector` detects and tracks vehicles (`track_id`) every `frameSkipRate` frames.
+3. `YoloPlateDetector` localizes the license plate inside each vehicle crop (`10%` padding clamped to crop bounds).
+4. `PaddleLicenseReader` extracts plate text; `validate_and_clean_plate` normalizes and validates text per configured `plateFormat`.
+5. `VehicleTracker` accumulates reads and keeps the highest-confidence `best_frame` per `track_id`.
+6. When a vehicle leaves the frame (`> 15` unseen frames), `VehicleTracker` finalizes the plate using resolution- and confidence-weighted voting (+ positional character consensus for fixed-length formats), computes normalized confidence in `[0.0, 1.0]`, and **evicts** the track from memory.
+7. `ImageStorageManager` writes `best_frame` locally as `YYYYMMDDHHMMSS_<plate>.jpg` (pruning JPEGs older than `imageRetentionDays`, default 7).
+8. `CloudClient` enqueues the JSON sighting onto its background worker thread (retried with exponential backoff, persisted to SQLite `pending_sightings.db` during outages, drained FIFO on recovery) and emits periodic device heartbeats when `deviceId` is configured.
 
-**PlateSearchPage**  
-```typescript  
-const PlateSearchPage: React.FC = () => {  
- const [plateNumber, setPlateNumber] = useState('');  
- const { data, isLoading, error } = useSightings({ plateNumber });  
-  return (  
-   <div>  
-     <PlateSearchInput  
-       value={plateNumber}  
-       onChange={setPlateNumber}  
-     />  
-     {isLoading && <LoadingSpinner />}  
-     {error && <ErrorMessage message={error.message} />}  
-     {data && <SightingsList sightings={data.data} />}  
-   </div>  
- );  
-};  
+#### Syrian License Plate ML Training & Deployment Pipeline (Phase 1C — `PW-206`)
+Because standard generic/UK models underperform on Syrian plates (distinct aspect ratios, governorate codes, legacy vs. modern layouts, and Arabic-Indic `٠–٩` vs. Western `0–9` digits), Phase 1C introduces a dedicated offline training pipeline:
+1. **Dataset Curation**: Collect and annotate 1,000–3,000+ Syrian plate images covering day/night lighting, headlight glare, oblique angles, and legacy/modern plate types (train/val/test split).
+2. **Stage 1 — Detector Fine-Tuning**: Fine-tune `yolo11n` on Syrian plate bounding boxes (`yolo11n-syria-plate.pt`) offline on local GPU or Colab; target high recall and tight crops (`mAP@0.5`).
+3. **Stage 2 — Syrian Plate OCR**: Fine-tune a lightweight PaddleOCR recognition model (or dedicated character recognizer) on Syrian plate crops, paired with an Arabic-Indic (`٠–٩`) to Western (`0–9`) normalization layer feeding the Syrian pluggable validator (`PW-201`).
+4. **Edge Export & Quantization**: Export validated weights to **ONNX / NCNN** (FP16/INT8) for Raspberry Pi 4 ARM64 acceleration, distribute via checksummed release artifacts (outside Git), and select via `device_config.yaml`.
+5. **Phase 2 Active-Learning Loop**: Once server-side image archival (`PW-205`) is enabled, operator-flagged misreads in the Web UI export directly into curated retraining batches for v2 weights.
+
+---
+
+### 4.2 Local Private Cloud Backend (`backend/`)
+
+```text
+backend/
+├── alembic/
+│   ├── env.py                   # Imports Base + Sighting, Device, Hotlist
+│   ├── script.py.mako
+│   └── versions/
+│       └── 0001_initial_schema.py
+├── app/
+│   ├── api/
+│   │   ├── deps.py              # get_db(), verify_api_key() (+ Phase 1B get_current_user())
+│   │   └── v1/
+│   │       ├── api.py           # Router aggregator
+│   │       └── endpoints/
+│   │           ├── sightings.py # Ingestion, filtered paginated query, stats
+│   │           ├── hotlists.py  # Hotlist CRUD + case-insensitive duplicate guard
+│   │           ├── devices.py   # Device CRUD, one-time pw_* key issuance, heartbeats
+│   │           └── analytics.py # Batched convoy analysis + SQL LAG() OD matrix
+│   ├── core/
+│   │   └── config.py            # Pydantic v2 Settings (DATABASE_URL, CORS, auth flags)
+│   ├── db/
+│   │   └── session.py           # SQLAlchemy engine & SessionLocal
+│   ├── models/                  # Base, Sighting, Hotlist, Device (+ Phase 1B User)
+│   ├── schemas/                 # Pydantic v2 schemas (sighting, hotlist, device, analytics)
+│   └── main.py                  # FastAPI app, lifespan, CORS (expose X-Total-Count), /health
+├── tests/
+│   └── test_backend.py          # pytest/unittest suite against in-memory SQLite
+├── Dockerfile.dev               # Python 3.12-slim dev container
+├── requirements.txt             # Pinned production dependencies
+└── requirements-dev.txt         # Pinned dev/test dependencies (httpx, pytest)
 ```
 
-**SightingsList**  
-```typescript  
-interface SightingsListProps {  
- sightings: Sighting[];  
-}
+#### Current & Planned API Endpoints
 
-const SightingsList: React.FC<SightingsListProps> = ({ sightings }) => {  
- *// Sort by timestamp descending (newest first)*  
- const sortedSightings = [...sightings].sort(  
-   (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()  
- );  
-  return (  
-   <div>  
-     {sortedSightings.map(sighting => (  
-       <SightingCard key={sighting.id} sighting={sighting} />  
-     ))}  
-   </div>  
- );  
-};  
+| Endpoint | Method | Auth | Status | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `/health` | `GET` | Public | **Done (1A)** | Liveness + `SELECT 1` DB check |
+| `/api/v1/sightings/` | `POST` | Device `x-api-key` | **Done (1A)** | Ingest sighting, normalize plate, check hotlist |
+| `/api/v1/sightings/` | `GET` | API Key → JWT (1B) | **Done (1A)** | Paginated (`skip`, `limit <= 100`) + `X-Total-Count` header + filters |
+| `/api/v1/sightings/stats` | `GET` | API Key → JWT (1B) | **Done (1A)** | Total sightings, total alerts, counts by category |
+| `/api/v1/hotlists/` | `GET` / `POST` | API Key → JWT (1B) | **Done (1A)** | List / create normalized unique hotlist entries |
+| `/api/v1/hotlists/{id}` | `DELETE` | API Key → JWT (1B) | **Done (1A)** | Delete hotlist entry by UUID |
+| `/api/v1/devices/` | `GET` / `POST` | API Key → Admin JWT | **Done (1A)** | List devices / register device & issue one-time `pw_*` API key |
+| `/api/v1/devices/{id}` | `PATCH` / `DELETE` | API Key → Admin JWT | **Done (1A)** | Activate/deactivate or remove device |
+| `/api/v1/devices/{id}/heartbeat` | `POST` | Device `x-api-key` | **Done (1A)** | Update `last_seen` timestamp |
+| `/api/v1/analytics/convoy` | `GET` | API Key → JWT (1B) | **Done (1A)** | Batched 2-query convoy detection (`time_window_seconds` 1–300) |
+| `/api/v1/analytics/od-matrix` | `GET` | API Key → JWT (1B) | **Done (1A)** | SQL `LAG()` cross-location transition counts + ISO date filters |
+| `/api/v1/auth/login`, `/refresh`, `/me` | `POST` / `GET` | Local Credentials / JWT | **Phase 1B** | Self-hosted operator login & RBAC (`PW-104`) |
+| `/ws/alerts` | `WS` | JWT | **Phase 1B** | Real-time hotlist match broadcast stream (`PW-101`) |
+| `/api/v1/analytics/routine` | `GET` | JWT | **Phase 2** | Target Routine Analysis heatmap & Top-3 predictions (`A3.5`) |
+| `/api/v1/analytics/location/{id}/profile` | `GET` | JWT | **Phase 2** | Location Stakeout dwell/peak/frequent visitors (`A3.6`) |
+| `/api/v1/sightings/{id}/image` | `POST` / `GET` | Device Key / JWT | **Phase 2** | Vehicle crop upload & retrieval (`PW-205`) |
+
+---
+
+### 4.3 Web Application (`web_app/`)
+
+```text
+web_app/
+├── src/
+│   ├── components/
+│   │   ├── AlertFeed/AlertFeed.tsx           # Command Center alert log (WS upgrade in 1B)
+│   │   ├── ErrorBoundary.tsx                 # React render error boundary
+│   │   ├── Hotlist/{HotlistForm,HotlistTable}.tsx
+│   │   ├── HotlistManager.tsx
+│   │   ├── Map/{CityMap,DashboardStats,RecentAlerts,constants}.tsx
+│   │   ├── Sightings/{SightingsFilter,SightingsTable,SightingsTableSkeleton}.tsx
+│   │   └── SightingsList.tsx                 # Server-paginated sightings table
+│   ├── contexts/{ToastContext,ToastContextDefinition}.ts(x)
+│   ├── hooks/useDebounce.ts
+│   ├── pages/
+│   │   ├── AlertsPage.tsx
+│   │   ├── AnalyticsDashboard.tsx            # Convoy + OD Matrix (+ Phase 2 Routine/Charts)
+│   │   ├── DevicesPage.tsx                   # Device registration, key copy, toggle, delete
+│   │   └── MapDashboard.tsx                  # Live Jableh map, heatmap, trajectory, alerts
+│   ├── services/api.ts                       # Axios client + interceptors + typed endpoints
+│   ├── types/sighting.ts
+│   ├── utils/{alertFilters,errorFormat,hotlistColors}.ts
+│   ├── App.tsx                               # Lazy routes + ErrorBoundary + Navigation
+│   └── theme.ts / index.css                  # MUI dark theme + Tailwind v4
+├── tests/
+│   └── utils.test.ts                         # Node 24 native unit tests
+└── vite.config.ts                            # Vendor manualChunks (mui, leaflet, react-vendor)
 ```
 
-**## Data Models**
+---
 
-**### Sighting Record**  
-```typescript  
-interface Sighting {  
- id: string;                    // UUID  
- plateNumber: string;           // License plate text  
- timestamp: string;             // ISO 8601 datetime  
- locationId: string;            // Edge device location  
- createdAt: string;             // Server insertion time
- vehicleMake?: string;          // MMC: Make
- vehicleModel?: string;         // MMC: Model
- vehicleColor?: string;         // MMC: Color
- direction?: string;            // Direction of travel (e.g. "North", "South")
- isHot?: boolean;               // Hotlist match flag
-}  
-```
+## 5. Data Models
 
-**### User (Managed by AWS Cognito)**  
-```typescript  
-*// User data comes from AWS Cognito User Pool*  
-*// Accessed via Cognito JWT token claims*  
-interface CognitoUser {  
- sub: string;              *// Cognito user ID*  
- email: string;  
- email\_verified: boolean;  
- name?: string;  
- 'cognito:username': string;  
-}  
-\`\`\`
+### Implemented Tables (`0001_initial_schema`)
+- **`sightings`**: `id` (UUID PK), `plate_number` (VARCHAR 20, indexed), `timestamp` (TIMESTAMPTZ, indexed), `location_id` (VARCHAR 100, indexed), `is_hot` (BOOLEAN, indexed), `hotlist_category` (VARCHAR), `vehicle_make`, `vehicle_model`, `vehicle_color`, `direction`, `created_at` (TIMESTAMPTZ). Composite indexes: `(plate_number, timestamp)` and `(location_id, timestamp)`.
+- **`hotlists`**: `id` (UUID PK), `plate_number` (VARCHAR, unique + indexed), `description`, `category` (`danger`/`banned`/`info`), `created_at` (TIMESTAMPTZ). *(Phase 1B adds `priority`, `expiry_date`.)*
+- **`devices`**: `id` (UUID PK), `location_id` (VARCHAR 100, unique + indexed), `api_key_id` (VARCHAR 100), `api_key_hash` (SHA-256 hex), `is_active` (BOOLEAN), `last_seen` (TIMESTAMPTZ), `created_at` (TIMESTAMPTZ). *(Phase 1B adds `status`, `config` JSON, and geo-metadata.)*
 
-**\#\#\# Device**  
-\`\`\`typescript  
-interface Device {  
- id: string;  
- locationId: string;  
- apiKeyId: string;              *// AWS API Gateway API Key ID*  
- apiKeyHash: string;            *// Hashed for verification*  
- isActive: boolean;  
- lastSeen: string;  
- createdAt: string;  
-}  
-\`\`\`
+### Planned Phase 1B Table
+- **`users`** (`PW-104`): `id` (UUID PK), `email` (unique + indexed), `username` (unique), `password_hash` (Argon2/bcrypt), `role` (`admin` | `operator` | `viewer`), `is_active` (BOOLEAN), `created_at` (TIMESTAMPTZ), `last_login` (TIMESTAMPTZ).
 
-**\#\# Error Handling**
+---
 
-**\#\#\# Edge Device**  
-\- \*\*Camera Connection Failure\*\*: Log error, retry connection every 30 seconds  
-\- \*\*AI Model Load Failure\*\*: Log critical error, exit with error code  
-\- \*\*API Transmission Failure\*\*: Log warning, retry up to 3 times with exponential backoff (1s, 2s, 4s)  
-\- \*\*Disk Space Low\*\*: Log warning, trigger aggressive cleanup (reduce retention to 3 days)
+## 6. Security, Testing & Operations (Local-First)
 
-**\#\#\# Cloud Backend**  
-\- \*\*Invalid Payload\*\*: Return 400 with detailed validation errors  
-\- \*\*Authentication Failure\*\*: Return 401 with generic error message (API Gateway handles this)  
-\- \*\*Database Connection Loss\*\*: Return 503, implement connection retry with circuit breaker, leverage RDS Multi-AZ failover  
-\- \*\*Query Timeout\*\*: Return 504, log slow query to CloudWatch for optimization  
-\- \*\*AWS Service Errors\*\*: Log to CloudWatch, implement exponential backoff for transient failures
+### Security Baseline
+- **Fail-Closed Auth**: Missing/invalid `x-api-key` always returns `401`. Production mode (`USE_MOCK_AUTH=false`) validates SHA-256 hashes against active `devices` rows; Phase 1B separates human operator endpoints onto short-lived signed JWTs + RBAC while keeping edge ingestion on hashed Device API keys.
+- **Transport & Network**: Nginx terminates TLS/HTTPS on LAN; Tailscale provides encrypted WireGuard tunnels for remote operators and Pi edge nodes without exposing public firewall ports.
+- **Database Safety**: Parameterized SQLAlchemy queries, Alembic migrations (`AUTO_CREATE_TABLES=false` in prod), automated nightly `pg_dump` backups with 30-day rotation.
 
-**\#\#\# Web Application**  
-\- \*\*API Request Failure\*\*: Display user-friendly error message, offer retry button  
-\- \*\*Authentication Expired\*\*: Redirect to login page, preserve intended destination  
-\- \*\*Network Offline\*\*: Display offline indicator, queue requests for retry  
-\- \*\*Empty Results\*\*: Display "No sightings found for this plate number"
+### Automated Verification Strategy
+- **Local One-Command Suite (`./run_tests.sh`)**:
+  - `backend`: `backend/.venv/bin/python -m pytest backend/tests -v` (in-memory SQLite + FastAPI `TestClient`) + Alembic migration check (`upgrade head` / `downgrade base`).
+  - `edge_device`: `edge_device/venv/bin/python -m unittest discover -s tests -v`.
+  - `web_app`: `npm test` (`node --test tests/*.test.ts`), `npm run lint`, `npm run typecheck`, `npm run build`.
+- **CI (`.github/workflows/ci.yml`)**: Runs all three jobs plus Alembic migration verification automatically on push and PR.
 
-**\#\# Testing Strategy**
+---
 
-**\#\#\# Edge Device Testing**  
-\- \*\*Unit Tests\*\*: Test individual components (detector, tracker, ANPR) with mock data  
-\- \*\*Integration Tests\*\*: Test full pipeline with recorded video files  
-\- \*\*Performance Tests\*\*: Verify 10+ FPS processing on Raspberry Pi 4  
-\- \*\*Hardware Tests\*\*: Test with actual camera and various lighting conditions
+## 7. Future / Optional: Hybrid & AWS Cloud Architecture (Plan B)
 
-**\#\#\# Cloud Backend Testing**  
-\- \*\*Unit Tests\*\*: Test CRUD operations, validation logic, Cognito JWT verification  
-\- \*\*Integration Tests\*\*: Test API endpoints with test RDS database and mock Cognito  
-\- \*\*Load Tests\*\*: Simulate 100+ concurrent edge devices sending data through API Gateway  
-\- \*\*Security Tests\*\*: Test API Gateway authentication, Cognito authorization, SQL injection prevention  
-\- \*\*AWS Integration Tests\*\*: Test RDS connectivity, Secrets Manager integration, CloudWatch logging
+The Local Private Cloud architecture above is designed to remain container-portable so it can upgrade cleanly **only if/when** multi-site scale (>50 cameras) or enterprise compliance requires cloud hosting:
 
-**\#\#\# Web Application Testing**  
-\- \*\*Unit Tests\*\*: Test components with React Testing Library  
-\- \*\*Integration Tests\*\*: Test user flows with Cypress or Playwright  
-\- \*\*E2E Tests\*\*: Test complete search workflow from login to results display  
-\- \*\*Accessibility Tests\*\*: Verify WCAG 2.1 AA compliance
-
-**\#\# Security Considerations**
-
-**\#\#\# Edge Device**  
-\- Store API keys in encrypted configuration files  
-\- Use HTTPS for all cloud communication  
-\- Implement certificate pinning for API endpoint  
-\- Secure local image storage with appropriate file permissions
-
-**\#\#\# Cloud Backend**  
-\- Use AWS Cognito for user authentication (handles JWT tokens, refresh tokens, password hashing)  
-\- Leverage AWS API Gateway for rate limiting (100 req/min per device/user) and throttling  
-\- Use parameterized queries with SQLAlchemy to prevent SQL injection  
-\- Enable CORS in API Gateway with whitelist of allowed origins  
-\- Store device API keys in AWS Secrets Manager  
-\- Implement API key rotation mechanism using AWS API Gateway usage plans  
-\- Use AWS WAF (Web Application Firewall) for additional protection against common attacks  
-\- Enable AWS RDS encryption at rest and in transit  
-\- Use VPC security groups to restrict database access to backend services only
-
-**\#\#\# Web Application**  
-\- Use AWS Amplify SDK for secure Cognito token management  
-\- Cognito tokens stored securely by Amplify (httpOnly cookies or secure storage)  
-\- Implement CSRF protection  
-\- Sanitize all user inputs  
-\- Use Content Security Policy headers via CloudFront  
-\- Cognito handles session timeout (configurable in User Pool settings)  
-\- Enable CloudFront HTTPS-only access  
-\- Use AWS WAF with CloudFront for DDoS protection
-
-**\#\# Deployment Architecture**
-
-**\#\#\# Edge Device**  
-\- Deploy as systemd service on Raspberry Pi OS  
-\- Auto-start on boot  
-\- Automatic restart on crash  
-\- Log rotation with logrotate  
-\- Store AWS API Gateway API key in encrypted config file
-
-**\#\#\# Cloud Backend (AWS)**  
-\- \*\*Compute\*\*: Deploy FastAPI as Docker container on AWS ECS Fargate  
- \- Auto-scaling based on CPU/memory metrics  
- \- Application Load Balancer for traffic distribution  
- \- Health checks for automatic container replacement  
-\- \*\*API Gateway\*\*: AWS API Gateway REST API  
- \- API key authentication for edge devices  
- \- Cognito authorizer for user requests  
- \- Rate limiting and throttling policies  
- \- Request/response transformation  
-\- \*\*Database\*\*: AWS RDS PostgreSQL Multi-AZ  
- \- Automated backups with point-in-time recovery  
- \- Read replicas for query scaling (future)  
- \- Encryption at rest and in transit  
-\- \*\*Secrets\*\*: AWS Secrets Manager for database credentials and API keys  
-\- \*\*Monitoring\*\*: AWS CloudWatch for logs, metrics, and alarms  
-\- \*\*Networking\*\*: VPC with private subnets for RDS and ECS tasks  
-\- \*\*CI/CD\*\*: AWS CodePipeline or GitHub Actions for automated deployments
-
-**\#\#\# Web Application (AWS)**  
-\- \*\*Build\*\*: Vite production build with environment-specific configuration  
-\- \*\*Storage\*\*: AWS S3 bucket for static assets  
- \- Versioning enabled for rollback capability  
- \- Bucket policies for CloudFront-only access  
-\- \*\*CDN\*\*: AWS CloudFront distribution  
- \- HTTPS/SSL with ACM certificate  
- \- Custom domain name  
- \- Caching policies for optimal performance  
- \- WAF integration for security  
-\- \*\*Authentication\*\*: AWS Amplify SDK for Cognito integration  
-\- \*\*CI/CD\*\*: AWS Amplify Hosting or S3 \+ CodePipeline for automated deployments
-
-**\#\#\# Cloud Backend**  
-\- Deploy as Docker container on cloud platform  
-\- Use managed PostgreSQL service (RDS, Cloud SQL, or Azure Database)  
-\- Implement horizontal scaling with load balancer  
-\- Use environment variables for configuration  
-\- Implement health check endpoint for monitoring
-
-**\#\#\# Web Application**  
-\- Build static assets with Vite  
-\- Deploy to CDN (CloudFront, Vercel, or Netlify)  
-\- Use environment-specific API endpoints  
-\- Implement CI/CD pipeline for automated deployments
-
-**\#\# Performance Optimization**
-
-**\#\#\# Edge Device**  
-\- Use GPU acceleration for YOLO inference (if available)  
-\- Implement frame skipping under high load  
-\- Use threading for parallel processing (detection, tracking, ANPR)  
-\- Cache AI models in memory
-
-**\#\#\# Cloud Backend**  
-\- Implement database connection pooling with SQLAlchemy for RDS  
-\- Use database indexes on all query fields (RDS PostgreSQL)  
-\- Implement query result caching with Amazon ElastiCache for Redis (future enhancement)  
-\- Use async/await for non-blocking I/O operations  
-\- Leverage AWS RDS Performance Insights for query optimization  
-\- Use AWS RDS Proxy for connection pooling and failover (optional)  
-\- Enable API Gateway caching for frequently accessed queries
-
-**\#\#\# Web Application**  
-\- Implement lazy loading for components  
-\- Use React Query for automatic caching and background refetching  
-\- Implement virtual scrolling for large result sets  
-\- Optimize bundle size with code splitting
-
-**\#\# Monitoring and Observability**
-
-**\#\#\# Edge Device**  
-\- Log all sighting events with metadata  
-\- Track processing FPS and latency  
-\- Monitor disk space usage  
-\- Send heartbeat to cloud every 5 minutes
-
-**\#\#\# Cloud Backend (AWS)**  
-\- Implement structured logging to AWS CloudWatch Logs with correlation IDs  
-\- Track API response times and error rates with CloudWatch Metrics  
-\- Monitor database query performance with RDS Performance Insights  
-\- Set up CloudWatch Alarms for high error rates, slow responses, and resource utilization  
-\- Use AWS X-Ray for distributed tracing and performance analysis  
-\- Create CloudWatch Dashboard for real-time system monitoring  
-\- Enable RDS Enhanced Monitoring for detailed database metrics  
-\- Track API Gateway metrics (request count, latency, 4xx/5xx errors)
-
-**\#\#\# Web Application**  
-\- Implement error boundary components  
-\- Track user interactions with analytics  
-\- Monitor API call success/failure rates  
-\- Log client-side errors to backend
-
-**\#\# Future Enhancements (Post-Stage 1\)**
-
-**\#\#\# AWS-Powered Enhancements**  
-\- \*\*Real-time notifications\*\*: Amazon SNS for push notifications, Amazon SES for email alerts  
-\- \*\*Advanced analytics\*\*: Amazon QuickSight for interactive dashboards and reporting  
-\- \*\*Video storage\*\*: Amazon S3 with lifecycle policies for video clip storage and archival to Glacier  
-\- \*\*Image storage\*\*: S3 for edge device images with presigned URLs for secure access  
-\- \*\*Real-time processing\*\*: AWS Lambda \+ Amazon Kinesis for real-time stream processing  
-\- \*\*Machine learning\*\*: Amazon SageMaker for ANPR model retraining and optimization  
-\- \*\*IoT integration\*\*: AWS IoT Core for edge device management and OTA updates  
-\- \*\*Search optimization\*\*: Amazon OpenSearch for advanced plate search with fuzzy matching  
-\- \*\*Mobile app\*\*: AWS Amplify for iOS/Android app development with Cognito authentication  
-\- \*\*Data lake\*\*: Amazon S3 \+ AWS Glue for long-term analytics and data warehousing  
-\- \*\*External integrations\*\*: AWS Lambda for integration with stolen vehicle databases  
-\- \*\*Multi-region\*\*: AWS Global Accelerator for multi-region deployment and disaster recovery
-
+- **Option A — Hybrid Control Plane**: Keep edge inference, PostgreSQL, and heavy vehicle image archives on Local Private Cloud servers at each site; deploy a lightweight cloud control plane for centralized operator auth, global hotlist distribution, and external SMS/Email dispatch.
+- **Option B — Full AWS Cloud Migration**:
+  - **Compute & Gateway**: Push FastAPI Docker image to **Amazon ECR**, run on **AWS ECS Fargate** behind **ALB** + **AWS API Gateway** (VPC Link, throttling, usage plans).
+  - **Database & Secrets**: Migrate local PostgreSQL 16 dump to **AWS RDS PostgreSQL Multi-AZ** with credentials in **AWS Secrets Manager**.
+  - **Managed Identity**: Optionally swap local FastAPI JWT (`users` table) for **AWS Cognito** (User Pool + PKCE + JWKS verification + Amplify SDK).
+  - **Web & Media**: Host Vite build on **Amazon S3 + CloudFront + ACM + WAF**; store archival vehicle images in S3 with lifecycle tiering to Glacier.
+  - **Observability & IoT**: Adopt **AWS CloudWatch / X-Ray**, **Amazon SNS/SES** alerting, and optionally **AWS IoT Core** (MQTT fleet shadows & OTA updates).

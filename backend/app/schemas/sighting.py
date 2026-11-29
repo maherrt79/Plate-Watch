@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 
 # Shared properties
 class SightingBase(BaseModel):
@@ -12,13 +13,22 @@ class SightingBase(BaseModel):
     vehicleModel: Optional[str] = Field(None, alias="vehicle_model")
     vehicleColor: Optional[str] = Field(None, alias="vehicle_color")
     direction: Optional[str] = None
-    
-    class Config:
-        populate_by_name = True
+
+    @field_validator("plateNumber")
+    @classmethod
+    def normalize_plate(cls, v: str) -> str:
+        normalized = v.strip().upper()
+        if not normalized:
+            raise ValueError("Plate number must not be empty")
+        return normalized
+
+    model_config = ConfigDict(populate_by_name=True)
+
 
 # Properties to receive on creation
 class SightingCreate(SightingBase):
     pass
+
 
 # Properties to return to client
 class Sighting(SightingBase):
@@ -27,12 +37,10 @@ class Sighting(SightingBase):
     isHot: bool = Field(False, alias="is_hot")
     hotlistCategory: Optional[str] = Field(None, alias="hotlist_category")
 
-    class Config:
-        from_attributes = True
-        populate_by_name = True
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
 
 class SightingStats(BaseModel):
     total_sightings: int
     total_alerts: int
     alerts_by_category: dict[str, int]
-

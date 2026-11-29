@@ -1,5 +1,5 @@
 import React from 'react';
-import { Paper, Grid, TextField } from '@mui/material';
+import { Paper, Grid, TextField, Button } from '@mui/material';
 
 interface SightingsFilterProps {
     plateSearch: string;
@@ -12,6 +12,7 @@ interface SightingsFilterProps {
     setEndDate: (value: string) => void;
     alertType: string;
     setAlertType: (value: string) => void;
+    onClearFilters: () => void;
 }
 
 export const SightingsFilter: React.FC<SightingsFilterProps> = ({
@@ -19,12 +20,17 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
     locationId, setLocationId,
     startDate, setStartDate,
     endDate, setEndDate,
-    alertType, setAlertType
+    alertType, setAlertType,
+    onClearFilters
 }) => {
+    const hasActiveFilters = Boolean(
+        plateSearch || locationId || startDate || endDate || alertType !== 'All'
+    );
+
     return (
         <Paper sx={{ p: 2, mb: 2 }}>
             <Grid container spacing={2} alignItems="center">
-                <Grid size={{ xs: 12, sm: 3 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                         label="Search Plate"
                         variant="outlined"
@@ -34,7 +40,7 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
                         size="small"
                     />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 2 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                         label="Location ID"
                         variant="outlined"
@@ -44,7 +50,7 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
                         size="small"
                     />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 2 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                         label="Start Date"
                         type="datetime-local"
@@ -56,7 +62,7 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
                         InputLabelProps={{ shrink: true }}
                     />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 2 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                         label="End Date"
                         type="datetime-local"
@@ -68,7 +74,7 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
                         InputLabelProps={{ shrink: true }}
                     />
                 </Grid>
-                <Grid size={{ xs: 12, sm: 3 }}>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
                     <TextField
                         select
                         label="Alert Type"
@@ -85,6 +91,17 @@ export const SightingsFilter: React.FC<SightingsFilterProps> = ({
                         <option value="banned">Banned</option>
                         <option value="info">Info</option>
                     </TextField>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+                    <Button
+                        variant="outlined"
+                        fullWidth
+                        disabled={!hasActiveFilters}
+                        onClick={onClearFilters}
+                        sx={{ height: 40 }}
+                    >
+                        Clear Filters
+                    </Button>
                 </Grid>
             </Grid>
         </Paper>

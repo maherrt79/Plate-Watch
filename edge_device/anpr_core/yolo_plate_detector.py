@@ -1,13 +1,20 @@
+import logging
+
 from ultralytics import YOLO
 
+logger = logging.getLogger(__name__)
+
+
 class YoloPlateDetector:
-    def __init__(self, model_path="models/yolo11n-plate.pt"):
+    def __init__(self, model_path="models/yolo11n-plate.pt", conf_threshold=0.25):
         """
         Initialize the YoloPlateDetector.
         :param model_path: Path to the YOLO model file trained on plates.
+        :param conf_threshold: Minimum detection confidence threshold.
         """
-        print(f"Loading YOLO Plate model from {model_path}...")
+        logger.info("Loading YOLO plate model from %s...", model_path)
         self.model = YOLO(model_path)
+        self.conf_threshold = conf_threshold
 
     def detect_plate(self, image):
         """
@@ -16,17 +23,15 @@ class YoloPlateDetector:
         :return: Bounding box [x, y, w, h] of the best plate, or None.
         """
         results = self.model(image, verbose=False)[0]
-        
+
         best_box = None
-        max_conf = 0.0
+        max_conf = self.conf_threshold
 
         for box in results.boxes:
-            # We assume the model only has one class (license plate)
-            # or we take the highest confidence one.
             conf = float(box.conf[0])
-            if conf > max_conf:
+            if conf >= max_conf:
                 max_conf = conf
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
-                best_box = [x1, y1, x2 - x1, y2 - y1] # Return x, y, w, h
+                best_box = [x1, y1, x2 - x1, y2 - y1]
 
         return best_box

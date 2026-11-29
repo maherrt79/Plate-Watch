@@ -15,6 +15,7 @@ import WarningIcon from '@mui/icons-material/Warning';
 import type { Sighting } from '../../types/sighting';
 import { ENTRANCES } from './constants';
 import { getCategoryStyle } from '../../utils/hotlistColors';
+import { filterRecentAlerts } from '../../utils/alertFilters';
 
 interface RecentAlertsProps {
     sightings: Sighting[];
@@ -33,12 +34,7 @@ const RecentAlerts: React.FC<RecentAlertsProps> = ({
 }) => {
 
     // Filter for hot sightings and sort by timestamp descending
-    const alerts = sightings
-        .filter(s => s.is_hot)
-        .filter(s => s.plate_number.toLowerCase().includes(plateFilter.toLowerCase()))
-        .filter(s => categoryFilter === 'All' || s.hotlist_category === categoryFilter)
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .slice(0, 10); // Show last 10 alerts
+    const alerts = filterRecentAlerts(sightings, plateFilter, categoryFilter, 10);
 
     return (
         <TableContainer component={Paper} sx={{ maxHeight: 600 }}>

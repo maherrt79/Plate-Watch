@@ -1,6 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@config "../tailwind.config.js";
 
 :root {
   font-family: 'Inter', 'Rajdhani', system-ui, Avenir, Helvetica, Arial, sans-serif;
@@ -25,8 +24,6 @@
 
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
   min-width: 320px;
   min-height: 100vh;
   background-color: #0B0C10;

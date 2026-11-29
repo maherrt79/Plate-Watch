@@ -1,135 +1,113 @@
-# Deployment Strategy: 10-20 Camera Scale
+# Deployment Strategy: 10–20 Camera Scale
+
+> **Active Standard:** **Phase 1 — Local Private Cloud ("The Local-First Standard")**.  
+> **Canonical Roadmap & Setup:** [Master Roadmap](./spec-driven/tasks.md) · [System Design](./spec-driven/design.md) · [Local Deployment Guide](./LOCAL_DEPLOYMENT.md)
+
+---
 
 ## Executive Summary
 
-For a deployment size of 10-20 Edge Devices (cameras), we recommend a **Phased Approach** starting with a **Local Private Cloud**. This minimizes initial OpEx (Operating Expenses) and ensures data privacy while maintaining a path to scale via Hybrid or Full Cloud architectures if needed.
+For a deployment size of **10–20 Edge Devices (cameras)**, Plate-Watch standardizes on a **Local Private Cloud** in **Phase 1**. This minimizes operating expenses (zero recurring cloud bills), guarantees full data sovereignty, and delivers sub-second dashboard latency while preserving clean upgrade paths to Hybrid or Full Cloud architectures in **Future / Optional** if scale later exceeds local hardware capacity.
 
-| Phase | Strategy | Description | Best For |
+| Track | Strategy | Description | Best For |
 | :--- | :--- | :--- | :--- |
-| **1 (Start)** | **Local Private Cloud** | Self-hosted backend on local hardware. | Cost control, Privacy, Low Latency, Offline Capability. |
-| **2 (Upgrade)** | **Hybrid Infrastructure** | Local processing/storage + Cloud control plane. | Remote access, Multi-site management, Critical alerts. |
-| **3 (Fallback)** | **Full Cloud** | 100% AWS/GCP infrastructure. | Infinite scale, Zero hardware maintenance, Global access. |
+| **Phase 1 (Active Standard)** | **Local Private Cloud** | Self-hosted Docker stack (Nginx + FastAPI + PostgreSQL 16 + Web App) on local server hardware + Tailscale VPN. | Cost control, data sovereignty, low latency, offline resilience (10–20 cameras). |
+| **Future / Optional — Option A** | **Hybrid Control Plane** | Local inference, DB, and heavy image storage per site + lightweight cloud control plane. | Multi-site federation, centralized global hotlists, external SMS/Email alerting. |
+| **Future / Optional — Option B** | **Full Cloud (AWS / Plan B)** | Lift-and-shift containers to AWS ECS Fargate + RDS Multi-AZ + S3/CloudFront (+ optional Cognito). | 50–1,000+ cameras, zero server maintenance, external cloud compliance mandates. |
 
 ---
 
-## Phase 1: Local Private Cloud (The "Local First" Standard)
+## Phase 1 (Active Standard): Local Private Cloud ("The Local-First Standard")
 
-**Concept**: The entire stack (Backend API, Database, Web App) runs on a dedicated server physically located on the same network (LAN/VPN) as the Edge Devices.
+**Concept:** The entire backend stack (Nginx TLS proxy, FastAPI API + WebSockets, PostgreSQL 16, static React Command Center) runs on a dedicated Ubuntu server on the same LAN / Tailscale Tailnet as the Raspberry Pi Edge Devices.
 
 ### Architecture
+
 ```mermaid
 graph TD
-    subgraph "Local Network (Office/Home)"
-        Edge[Edge Devices (x20)] -->|HTTP/POST| LoadBalancer[Nginx / Traefik]
-        LoadBalancer --> API[FastAPI Container]
-        API --> DB[(PostgreSQL + TimescaleDB)]
-        API --> Web[Web App Container]
-        User[Local User] -->|Browses| Web
+    subgraph "Local Network / Tailscale Tailnet"
+        Edge["Edge Devices (1-20 Raspberry Pi Units)"] -->|"HTTPS POST + x-api-key"| Proxy["Nginx Reverse Proxy (TLS + WS)"]
+        Proxy --> API["FastAPI Container (REST + /ws/alerts + Local JWT/RBAC)"]
+        Proxy --> Web["Web App Container (React 19 Build)"]
+        API --> DB[("PostgreSQL 16 (Composite Indexes)")]
+        DB --> Backup["Nightly pg_dump (30-Day Rotation)"]
+        User["Local Operator"] -->|"HTTPS / WSS"| Proxy
     end
-    
-    subgraph "Remote access (Optional)"
-        RemoteUser[Remote User] -->|VPN / Tunnel| LoadBalancer
+
+    subgraph "Remote Access (Tailscale VPN)"
+        RemoteUser["Remote Operator"] -->|"Tailscale Tunnel"| Proxy
     end
 ```
 
-### Hardware Recommendations (for 20 Active Streams)
-Since the Edge Devices handle the expensive AI processing, the central server mainly orchestrates database writes and web queries.
-*   **Server**: Intel NUC 13 Pro (i7) OR Refurbished Enterprise Server (Dell R640).
-*   **CPU**: 8+ Cores (e.g., Intel Core i7 or Xeon Silver).
-*   **RAM**: 32GB (Postgres caching is key).
-*   **Storage**: 
-    *   **OS/DB**: 1TB NVMe SSD (Fast database I/O).
-    *   **Images**: 4TB+ HDD (RAID 1 for redundancy) for storing vehicle images.
-*   **Network**: Gigabit Switch.
+### Key Technical Standards (Phase 1)
+- **Database**: Standard containerized **PostgreSQL 16** with composite indexes (`ix_sightings_plate_timestamp`, `ix_sightings_location_timestamp`) managed via Alembic migrations (`AUTO_CREATE_TABLES=false` in production). Consider enabling **TimescaleDB hypertables** only as an optional scale-up trigger once the table exceeds ~10M sightings.
+- **Authentication**: Fail-closed SHA-256 hashed `Device` API keys for edge ingestion + self-hosted FastAPI JWT backed by a local PostgreSQL `users` table with RBAC (`admin`, `operator`, `viewer`) for web operators (`PW-104`).
+- **Vehicle Image Storage**:
+  - **Phase 1**: Each edge device keeps representative JPEGs locally (`YYYYMMDDHHMMSS_<plate>.jpg`) with 7-day rolling retention (`ImageStorageManager`).
+  - **Phase 2 (`PW-205`)**: Optionally enable server-side image upload to local RAID storage with 30-day rolling cleanup and the Web UI Sighting Detail Modal.
+- **Remote Access & Edge Connectivity**: **Tailscale** ("Virtual Cable") connects field Raspberry Pi devices and remote operators without exposing public firewall ports.
+
+### Hardware Recommendations (20 Active Streams)
+Since Edge Devices run YOLO11 + Syrian OCR locally, the central server handles database writes, WebSocket alerts, and analytics queries:
+- **Server**: Intel NUC 13 Pro (i7) or refurbished enterprise server (e.g., Dell PowerEdge R640) running Ubuntu Server LTS
+- **CPU**: 8+ cores (Intel Core i7 / Xeon Silver)
+- **RAM**: 32 GB (PostgreSQL shared buffers & OS page cache)
+- **Storage**:
+  - **OS & PostgreSQL 16**: 1 TB NVMe SSD (fast I/O + WAL)
+  - **Archival Images & Backups (Phase 2 / `PW-205` & `PW-402`)**: 4 TB+ HDD in RAID 1 (or external NAS)
+- **Network**: Gigabit switch + UPS battery backup
 
 ### Pros & Cons
-*   **✅ Pros**: 
-    *   **Zero Cloud Costs**: No monthly AWS bills.
-    *   **Data Sovereignty**: Data never leaves your building.
-    *   **Latency**: Instantaneous dashboard updates.
-    *   **Simplicity**: Uses your existing `docker-compose` setup.
-*   **❌ Cons**:
-    *   **Single Point of Failure**: If the server breaks, the system is down (mitigate with spare hardware).
-    *   **Remote Access**: Requires VPN configuration. **Recommendation**: Use **Tailscale** ("Virtual Cable") for zero-config key-based access.
-    *   **Maintenance**: You are responsible for backups and OS updates.
+- **Pros**: Zero cloud OpEx, full data sovereignty, LAN-speed real-time alerts, full offline operation during ISP outages, reuses existing Docker Compose workflow.
+- **Cons**: Hardware/UPS maintenance and automated backup verification (`PW-402`) are self-managed; single-server failure requires a cold spare or off-box backup.
+
+### Execution Checklist
+All implementation tasks for local development (`Phase 1A`), auth/WebSockets (`Phase 1B`), Raspberry Pi edge rollout (`Phase 1C`), and server productionization (`Phase 1D`: `PW-401`–`PW-404`, `D1`–`D4`) are tracked in [spec-driven/tasks.md](./spec-driven/tasks.md). For developer machine setup and local testing, see [LOCAL_DEPLOYMENT.md](./LOCAL_DEPLOYMENT.md).
 
 ---
 
-## Phase 2: Hybrid Strategy (Plan B "Hybrid")
+## Future / Optional — Option A: Hybrid Strategy
 
-**Concept**: "Heavy" data (images, full logs) stays local. "Light" data (critical alerts, device health, user auth) moves to the cloud.
+**Concept:** Heavy data (vehicle images, full sighting history, local DB) stays on each site's Local Private Cloud server; lightweight coordination data (multi-site hotlist sync, critical alerts, device health, federated login) runs in a minimal cloud control plane.
 
-### Architecture
 ```mermaid
 graph TD
-    subgraph "Local Private Cloud"
-        Edge[Edge Devices] -->|Big Data (Images)| LocalDB[(Local Storage)]
-        LocalDB --> LocalAPI[Local API]
+    subgraph "Local Private Cloud (Per Site)"
+        Edge["Edge Devices"] -->|"Sightings & Images"| LocalAPI["Local FastAPI + PostgreSQL"]
     end
-    
-    subgraph "Public Cloud (AWS/VPS)"
-        CloudAuth[Auth Service / Cognito]
-        CloudAlerts[Alert Dispatcher]
-        CloudDashboard[Lightweight Dashboard]
+
+    subgraph "Optional Cloud Control Plane"
+        CloudAuth["Central Auth / Federation"]
+        CloudAlerts["External Alert Dispatcher (SMS / Email)"]
+        CloudDash["Multi-Site Overview Dashboard"]
     end
-    
-    Edge -->|Metadata Only| CloudDashboard
-    Edge -->|Heartbeat| CloudDashboard
-    User -->|Logs In| CloudAuth
-    LocalAPI -->|Syncs Hotlist| CloudDashboard
+
+    LocalAPI -->|"Critical Alerts & Heartbeats"| CloudDash
+    CloudDash -->|"Global Hotlist Sync"| LocalAPI
+    CloudDash --> CloudAlerts
+    Operator["Multi-Site Operator"] --> CloudAuth --> CloudDash
 ```
 
-### Use Case
-Upgrade to this if you need:
-1.  **Strict User Management**: Easy login for employees without VPNs.
-2.  **External Alerts**: "Stolen Vehicle" alerts must go to SMS/Email reliably.
-3.  **Multi-Site**: You have 10 cameras at Location A and 10 at Location B, and want one unified dashboard.
-
-### Pros & Cons
-*   **✅ Pros**: Best of both worlds—low cost storage, high availability control plane.
-*   **❌ Cons**: Complexity. You now maintain two synchronized environments.
+**Adopt when:**
+1. Multiple physical sites (e.g., 10 cameras at Site A + 10 at Site B) need a single unified dashboard.
+2. External SMS/Email dispatch must stay online even during a single site's ISP outage.
 
 ---
 
-## Phase 3: Full Cloud (Plan B "Cloud")
+## Future / Optional — Option B: Full Cloud (AWS / Plan B)
 
-**Concept**: Lift and shift the Local Private Cloud containers to AWS ECS/Fargate + RDS.
+**Concept:** Lift-and-shift the containerized FastAPI backend, PostgreSQL schema, and static Vite bundle to managed AWS infrastructure (**ECS Fargate + ALB + API Gateway + RDS PostgreSQL Multi-AZ + S3/CloudFront**, with optional **AWS Cognito** replacing local JWT).
 
-### Architecture
-(As currently described in `design.md` Phase 3)
+**Adopt when:**
+1. Fleet size scales beyond 50–100+ cameras across distributed geographies.
+2. Hardware/server maintenance is no longer desirable.
+3. Client compliance mandates certified cloud data centers (e.g., ISO 27001 / SOC 2).
 
-### Use Case
-Switch to this if:
-1.  **Scale Explodes**: You jump from 20 to 1,000 cameras.
-2.  **Hardware Fatigue**: You no longer want to manage physical hard drives or servers.
-3.  **Compliance**: A client mandates ISO 27001 data center storage.
+### Rough Monthly Cost Estimate (20 Cameras)
+- **Traffic**: 20 cams × 10 cars/min × 60 min × 24 h ≈ 288,000 requests/day
+- **AWS RDS PostgreSQL**: ~\$50–\$100/mo
+- **AWS ECS Fargate**: ~\$40/mo
+- **Amazon S3 (Optional Image Archival)**: ~\$20/mo depending on retention
+- **Estimated Total**: ~\$150–\$250/mo (variable with bandwidth & CloudWatch retention)
 
-### Cost Estimate (20 Devices)
-*   **Traffic**: 20 cams * 10 cars/min * 60 mins * 24 hours = ~288,000 requests/day.
-*   **Database**: AWS RDS Postgres (~$50-100/mo).
-*   **Compute**: Fargate (~$40/mo).
-*   **Storage**: S3 (~$20/mo depending on retention).
-*   **Total**: ~$150-$250/mo (Variable).
-
----
-
-## Transition Plan: "Drafting Before Replacing"
-
-To implement this without disrupting current work:
-
-1.  **Keep** existing Phase 1 & 2 tasks (Local Dev & Advanced Features).
-2.  **Rename** "Phase 3: Cloud Migration" to "Phase 3: Deployment Options".
-3.  **Insert** "Local Private Cloud Setup" as the immediate next step after Advanced Features.
-4.  **Move** AWS Cloud tasks to a "Future / Optional" section.
-
-### Recommended Task List Updates
-
-#### [NEW] Phase 3: Local Private Cloud Deployment
-*   [ ] **D1. Server Prep**: Ubuntu Server setup, Docker hardening, Auto-restart policies.
-*   [ ] **D2. Network Config**: Static IPs for Edge Devices, internal DNS or Hosts file.
-*   [ ] **D3. Production Docker**: `docker-compose.prod.yml` with restart policies and volume mapping.
-*   [ ] **D4. Remote Access**: Setup Tailscale/WireGuard/Cloudflare Tunnel.
-*   [ ] **D5. Backup Strategy**: Script to `pg_dump` database to external NAS/Cloud Bucket nightly.
-
-#### [MOVED] Phase 4: Cloud & Hybrid Options (Backlog)
-*   *(Existing AWS Tasks 1-22 moved here as optional upgrade paths)*
+See the **Future / Optional** sections of [spec-driven/tasks.md](./spec-driven/tasks.md) and [spec-driven/design.md](./spec-driven/design.md) for the distilled AWS migration modules.

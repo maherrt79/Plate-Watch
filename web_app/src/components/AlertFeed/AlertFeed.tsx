@@ -21,6 +21,7 @@ const getCategoryColor = (category: string): string => {
 };
 
 import { ENTRANCES } from '../Map/constants';
+import { toUtcDateRange } from '../../utils/alertFilters';
 
 const AlertFeed: React.FC = () => {
     const [startDate, setStartDate] = React.useState('');
@@ -30,20 +31,19 @@ const AlertFeed: React.FC = () => {
     // Fetch sightings every 2 seconds
     const { data: sightings } = useQuery({
         queryKey: ['sightings', 'feed', startDate, endDate, locationId],
-        queryFn: () => getSightings({
-            startDate: startDate || undefined,
-            endDate: endDate || undefined,
-            locationId: locationId || undefined
-        }),
+        queryFn: () => {
+            const range = toUtcDateRange(startDate, endDate);
+            return getSightings({
+                ...range,
+                locationId: locationId || undefined
+            });
+        },
         refetchInterval: 2000,
     });
-
-    console.log('AlertFeed Debug:', { sightings });
 
     // Update alerts when new sightings arrive
     const alerts = React.useMemo(() => {
         if (!sightings) return [];
-        console.log('Processing sightings:', sightings.length);
 
 
         return sightings.slice(0, 20).map((sighting: Sighting) => {

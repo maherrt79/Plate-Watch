@@ -7,34 +7,37 @@ import RecentAlerts from '../components/Map/RecentAlerts';
 import DashboardStats from '../components/Map/DashboardStats';
 import type { Sighting } from '../types/sighting';
 import { getSightings } from '../services/api';
+import { useDebounce } from '../hooks/useDebounce';
+
 const MapDashboard: React.FC = () => {
     const [selectedSighting, setSelectedSighting] = useState<Sighting | null>(null);
     const [plateFilter, setPlateFilter] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('All');
     const [showHeatmap, setShowHeatmap] = useState(false);
     const [showTrajectory, setShowTrajectory] = useState(true);
-    const recentAlertsRef = React.useRef<HTMLDivElement>(null);
+    const mapAndAlertsRef = React.useRef<HTMLDivElement>(null);
+
+    const debouncedPlateFilter = useDebounce(plateFilter, 400);
 
     const { data: sightings = [] } = useQuery({
-        queryKey: ['mapSightings', plateFilter, categoryFilter],
+        queryKey: ['mapSightings', debouncedPlateFilter, categoryFilter],
         queryFn: async () => {
             const data = await getSightings({
-                plateNumber: plateFilter || undefined,
+                plateNumber: debouncedPlateFilter || undefined,
                 hotlistCategory: categoryFilter !== 'All' ? categoryFilter : undefined
             });
-            // Filter for sightings that have a known location ID (for the map at least)
             return data.filter(s => ENTRANCES[s.location_id]);
         },
         refetchInterval: 5000,
     });
 
     const handleSelectSighting = (sighting: Sighting) => {
-        setSelectedSighting(sighting);
+        setSelectedSighting(prev => (prev?.id === sighting.id ? null : sighting));
     };
 
     useEffect(() => {
         function handleClickOutside(event: MouseEvent) {
-            if (recentAlertsRef.current && !recentAlertsRef.current.contains(event.target as Node)) {
+            if (mapAndAlertsRef.current && !mapAndAlertsRef.current.contains(event.target as Node)) {
                 setSelectedSighting(null);
             }
         }
@@ -44,9 +47,6 @@ const MapDashboard: React.FC = () => {
             document.removeEventListener("mousedown", handleClickOutside);
         };
     }, []);
-
-    // No need for client-side filtering anymore
-    const filteredSightings = sightings;
 
     return (
         <Box sx={{ width: '100%' }}>
@@ -101,11 +101,11 @@ const MapDashboard: React.FC = () => {
                 </Grid>
             </Paper>
 
-            <Grid container spacing={2}>
+            <Grid container spacing={2} ref={mapAndAlertsRef}>
                 {/* Map Section */}
                 <Grid size={{ xs: 12, md: 6 }}>
                     <CityMap
-                        sightings={filteredSightings}
+                        sightings={sightings}
                         selectedSighting={selectedSighting}
                         showHeatmap={showHeatmap}
                         showTrajectory={showTrajectory}
@@ -119,7 +119,7 @@ const MapDashboard: React.FC = () => {
                 </Grid>
 
                 {/* Alerts Side Table */}
-                <Grid size={{ xs: 12, md: 6 }} ref={recentAlertsRef}>
+                <Grid size={{ xs: 12, md: 6 }}>
                     <RecentAlerts
                         sightings={sightings}
                         onSelectSighting={handleSelectSighting}
